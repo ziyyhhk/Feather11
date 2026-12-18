@@ -219,10 +219,10 @@ try {
 
         $entries = @()
         $enumerationError = $null
-        try {
-            $entries = @(Get-ChildItem -LiteralPath $apply -Recurse -Force -ErrorAction Stop)
-        } catch {
-            $enumerationError = $_.Exception.Message
+        $enumerationErrors = @()
+        $entries = @(Get-ChildItem -LiteralPath $apply -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable +enumerationErrors)
+        if ($enumerationErrors.Count -gt 0) {
+            $enumerationError = "$($enumerationErrors.Count) path(s) were inaccessible; first: $($enumerationErrors[0].Exception.Message)"
         }
         $files = @($entries | Where-Object { -not $_.PSIsContainer })
         $directories = @($entries | Where-Object { $_.PSIsContainer })
@@ -286,6 +286,10 @@ try {
             }
         }
         $report.services = [ordered]@{
+            query = $servicesKey
+            queryLines = @($servicesOutput).Count
+            queryKeyLines = @($servicesOutput | Where-Object { $_ -match '^HKEY_LOCAL_MACHINE\\' }).Count
+            queryStartLines = @($servicesOutput | Where-Object { $_ -match '^\s+Start\s+REG_DWORD' }).Count
             total = $starts.Count
             boot = @($starts.Values | Where-Object { $_ -eq 0 }).Count
             automatic = @($starts.Values | Where-Object { $_ -eq 2 }).Count
@@ -333,13 +337,14 @@ try {
             ForEach-Object { Get-ChildItem -LiteralPath $_ -Force }).Count
         $report.startup = [ordered]@{ runEntries = $runEntries; startupFolderEntries = $folderEntries }
 
-        $tasks = @(Get-ChildItem -LiteralPath (Join-Path $apply 'Windows\System32\Tasks') -Recurse -File -ErrorAction SilentlyContinue)
+        $tasksRoot = Join-Path $apply 'Windows\System32\Tasks'
+        $tasks = @(Get-ChildItem -LiteralPath $tasksRoot -Recurse -File -ErrorAction SilentlyContinue)
         $disabled = 0
         foreach ($task in $tasks) {
             $xml = [System.IO.File]::ReadAllText($task.FullName)
             if ($xml -match '<Enabled>\s*false\s*</Enabled>') { $disabled++ }
         }
-        $report.scheduledTasks = [ordered]@{ total = $tasks.Count; disabledTotal = $disabled; note = 'Counts every task file containing any <Enabled>false</Enabled>, including tasks Windows already ships disabled.' }
+        $report.scheduledTasks = [ordered]@{ rootExists = (Test-Path -LiteralPath $tasksRoot); total = $tasks.Count; disabledTotal = $disabled; note = 'Counts every task file containing any <Enabled>false</Enabled>, including tasks Windows already ships disabled.' }
     }
 } catch {
     $failure = $_
