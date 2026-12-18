@@ -58,16 +58,29 @@ function Invoke-Native {
     return $output
 }
 
-function Get-RegValue {
+function Invoke-RegQuery {
+    param([string]$Key, [string]$ValueName, [switch]$Recurse)
+    $arguments = @('query', $Key)
+    if ($Recurse) { $arguments += '/s' }
+    if ($ValueName) { $arguments += @('/v', $ValueName) }
+    $output = & reg.exe @arguments 2>&1
+    if ($LASTEXITCODE -ne 0) { return $null }
+    return $output
+}
+
+function Get-OfflineRegValue {
     param([string]$HiveRoot, [string]$SubKey, [string]$Name)
-    try {
-        $item = Get-ItemProperty -LiteralPath "Registry::$HiveRoot\$SubKey" -Name $Name -ErrorAction Stop
-        $property = $item.PSObject.Properties[$Name]
-        if ($null -eq $property) { return $null }
-        return $property.Value
-    } catch {
-        return $null
+    $output = Invoke-RegQuery "$HiveRoot\$SubKey" $Name
+    if ($null -eq $output) { return $null }
+    foreach ($line in $output) {
+        if ($line -match ("^\s+" + [regex]::Escape($Name) + "\s+(REG_[A-Z_]+)\s+(.*)$")) {
+            $type = $matches[1]
+            $data = $matches[2]
+            if ($type -eq 'REG_DWORD') { return [Convert]::ToInt32(($data -replace '^0x', ''), 16) }
+            return $data
+        }
     }
+    return $null
 }
 
 function Get-Field {
@@ -229,58 +242,8 @@ try {
             note = 'Allocated-bytes delta of the whole scratch volume (Get-PSDrive Used = size minus free) across the DISM apply. Hard links are counted once and allocation honours compression, but it is volume-wide: NTFS metadata, the pagefile if it is on this volume, and anything else writing there during the apply are included. The DISM log is written outside this volume. This is a pre-first-boot figure; Windows creates more files on first boot, so it is not the final installed size.'
         }
 
-        $systemPath = Join-Path $apply 'Windows\System32\config\SYSTEM'
-        $softwarePath = Join-Path $apply 'Windows\System32\config\SOFTWARE'
-        $defaultPath = Join-Path $apply 'Users\Default\NTUSER.DAT'
-        foreach ($pair in @(@($systemHive, $systemPath), @($softwareHive, $softwarePath), @($defaultHive, $defaultPath))) {
-            Invoke-Native reg.exe @('load', $pair[0], $pair[1]) "Registry load $($pair[0])" | Out-Null
-            $loaded += $pair[0]
-        }
-
-        $current = (Get-ItemProperty -LiteralPath "Registry::$systemHive\Select" -Name Current).Current
-        $servicesKey = "$systemHive\ControlSet{0:D3}\Services" -f $current
-        $starts = @{}
-        $withoutStart = 0
-        foreach ($service in Get-ChildItem -LiteralPath "Registry::$servicesKey") {
-            $item = Get-ItemProperty -LiteralPath $service.PSPath -Name Start -ErrorAction SilentlyContinue
-            $start = $null
-            if ($null -ne $item) {
-                $property = $item.PSObject.Properties['Start']
-                if ($null -ne $property) { $start = $property.Value }
-            }
-            if ($null -eq $start) { $withoutStart++; continue }
-            $starts[$service.PSChildName] = [int]$start
-        }
-        $report.services = [ordered]@{
-            total = $starts.Count
-            keysWithoutStart = $withoutStart
-            boot = @($starts.Values | Where-Object { $_ -eq 0 }).Count
-            automatic = @($starts.Values | Where-Object { $_ -eq 2 }).Count
-            manual = @($starts.Values | Where-Object { $_ -eq 3 }).Count
-            disabled = @($starts.Values | Where-Object { $_ -eq 4 }).Count
-            specific = [ordered]@{}
-        }
-        foreach ($name in 'WinDefend', 'wuauserv', 'DiagTrack', 'dmwappushservice', 'WSearch', 'SysMain', 'Audiosrv', 'Dhcp', 'WpnService', 'WinREAgent') {
-            $report.services.specific[$name] = if ($starts.ContainsKey($name)) { $starts[$name] } else { 'absent' }
-        }
-
-        $report.policies = [ordered]@{
-            allowTelemetry = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry'
-            backgroundAppsDenied = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\AppPrivacy' 'LetAppsRunInBackground'
-            activityFeed = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\System' 'EnableActivityFeed'
-            crossDeviceClipboard = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\System' 'AllowCrossDeviceClipboard'
-            deliveryOptimizationMode = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode'
-            webSearch = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\Windows Search' 'DisableWebSearch'
-            edgeBackgroundMode = Get-RegValue $softwareHive 'Policies\Microsoft\Edge' 'BackgroundModeEnabled'
-            edgeStartupBoost = Get-RegValue $softwareHive 'Policies\Microsoft\Edge' 'StartupBoostEnabled'
-            globalBackgroundApps = Get-RegValue $defaultHive 'Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled'
-            consumerFeatures = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures'
-            copilot = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot'
-            widgets = Get-RegValue $softwareHive 'Policies\Microsoft\Dsh' 'AllowNewsAndInterests'
-            defenderDisabled = Get-RegValue $softwareHive 'Policies\Microsoft\Windows Defender' 'DisableAntiSpyware'
-            updateBlocked = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoUpdate'
-        }
-
+        # DISM queries run before any hive is loaded: DISM loads the image's own hives
+        # internally and fails with error 32 when they are already mounted.
         $packages = Invoke-Native dism.exe @('/English', "/Image:$apply", '/Get-Packages') 'DISM Get-Packages'
         $apps = Invoke-Native dism.exe @('/English', "/Image:$apply", '/Get-ProvisionedAppxPackages') 'DISM Get-ProvisionedAppxPackages'
         $capabilities = Invoke-Native dism.exe @('/English', "/Image:$apply", '/Get-Capabilities') 'DISM Get-Capabilities'
@@ -296,6 +259,61 @@ try {
             enabledFeatures = @($features | Select-String -Pattern '^[ \t]*State[ \t]*:[ \t]*Enabled').Count
         }
 
+        $systemPath = Join-Path $apply 'Windows\System32\config\SYSTEM'
+        $softwarePath = Join-Path $apply 'Windows\System32\config\SOFTWARE'
+        $defaultPath = Join-Path $apply 'Users\Default\NTUSER.DAT'
+        foreach ($pair in @(@($systemHive, $systemPath), @($softwareHive, $softwarePath), @($defaultHive, $defaultPath))) {
+            Invoke-Native reg.exe @('load', $pair[0], $pair[1]) "Registry load $($pair[0])" | Out-Null
+            $loaded += $pair[0]
+        }
+
+        $current = Get-OfflineRegValue $systemHive 'Select' 'Current'
+        if ($null -eq $current) { throw 'The offline SYSTEM hive has no Select\Current value.' }
+        $servicesKey = "$systemHive\ControlSet{0:D3}\Services" -f $current
+        $servicesOutput = Invoke-RegQuery $servicesKey 'Start' -Recurse
+        if ($null -eq $servicesOutput) { throw "Could not enumerate $servicesKey." }
+        $starts = @{}
+        $currentService = $null
+        foreach ($line in $servicesOutput) {
+            if ($line -match '^HKEY_LOCAL_MACHINE\\(.+)$') {
+                $full = $matches[1]
+                if ($full.StartsWith($servicesKey + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                    $relative = $full.Substring($servicesKey.Length + 1)
+                    $currentService = if ($relative.Contains("\")) { $null } else { $relative }
+                } else { $currentService = $null }
+            } elseif ($line -match '^\s+Start\s+REG_DWORD\s+0x([0-9A-Fa-f]+)') {
+                if ($currentService) { $starts[$currentService] = [Convert]::ToInt32($matches[1], 16) }
+            }
+        }
+        $report.services = [ordered]@{
+            total = $starts.Count
+            boot = @($starts.Values | Where-Object { $_ -eq 0 }).Count
+            automatic = @($starts.Values | Where-Object { $_ -eq 2 }).Count
+            manual = @($starts.Values | Where-Object { $_ -eq 3 }).Count
+            disabled = @($starts.Values | Where-Object { $_ -eq 4 }).Count
+            specific = [ordered]@{}
+        }
+        foreach ($name in 'WinDefend', 'wuauserv', 'DiagTrack', 'dmwappushservice', 'WSearch', 'SysMain', 'Audiosrv', 'Dhcp', 'WpnService', 'WinREAgent') {
+            $report.services.specific[$name] = if ($starts.ContainsKey($name)) { $starts[$name] } else { 'absent' }
+        }
+
+        $report.policies = [ordered]@{
+            allowTelemetry = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry'
+            backgroundAppsDenied = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Windows\AppPrivacy' 'LetAppsRunInBackground'
+            activityFeed = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Windows\System' 'EnableActivityFeed'
+            crossDeviceClipboard = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Windows\System' 'AllowCrossDeviceClipboard'
+            deliveryOptimizationMode = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode'
+            webSearch = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Windows\Windows Search' 'DisableWebSearch'
+            edgeBackgroundMode = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Edge' 'BackgroundModeEnabled'
+            edgeStartupBoost = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Edge' 'StartupBoostEnabled'
+            globalBackgroundApps = Get-OfflineRegValue $defaultHive 'Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled'
+            consumerFeatures = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures'
+            copilot = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot'
+            widgets = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Dsh' 'AllowNewsAndInterests'
+            defenderDisabled = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Windows Defender' 'DisableAntiSpyware'
+            updateBlocked = Get-OfflineRegValue $softwareHive 'Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoUpdate'
+        }
+
         $runKeys = @(
             "$softwareHive\Microsoft\Windows\CurrentVersion\Run",
             "$softwareHive\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
@@ -303,9 +321,9 @@ try {
         )
         $runEntries = 0
         foreach ($key in $runKeys) {
-            if (Test-Path -LiteralPath "Registry::$key") {
-                $runEntries += (Get-Item -LiteralPath "Registry::$key").Property.Count
-            }
+            $output = Invoke-RegQuery $key
+            if ($null -eq $output) { continue }
+            $runEntries += @($output | Where-Object { $_ -match '\s+REG_(SZ|EXPAND_SZ|DWORD|BINARY|MULTI_SZ)\s' }).Count
         }
         $startupFolders = @(
             (Join-Path $apply 'ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp'),
