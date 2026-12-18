@@ -16,7 +16,7 @@ stable, lower-case and unique.
 | `feather-tasks` | Balanced, Low-RAM | Disable a reviewed allowlist of telemetry, CEIP and error-reporting scheduled tasks by editing their XML `Enabled` value. Files are kept so the change is reversible. | Scheduled Tasks Engineer |
 | `feather-legacy-services` | Low-RAM | Disable legacy optional services that have no consumer on a Feather11 install (retail demo, remote registry, media sharing, fax, maps broker when Maps is removed). | Service Engineer |
 | `feather-lowram-services` | Low-RAM only | Disable Search indexing and SysMain. Start-menu search and prefetching degrade; documented and reversible. | RAM Engineer |
-| `feather-no-hibernate` | Opt-in only | Not shipped selected: hibernation is a user choice because it removes fast startup and hibernate. | Storage Engineer |
+| `feather-lowram-tasks` | Low-RAM only | Disable feedback, disk-diagnostic and CEIP tasks in addition to `feather-tasks`. | Scheduled Tasks Engineer |
 
 ## Upstream options that Feather11 improves (same ID)
 

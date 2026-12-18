@@ -202,6 +202,7 @@ internal static class FeatherCli
 
         Commands:
           download   [--arch x64|arm64] [--directory DIR] [--resolve-only]
+                     [--url MICROSOFT_ISO_URL] [--sha256 HEX] [--filename NAME]
           inspect    --source ISO|DIR [--json] [--dism PATH]
           build      --recipe FILE [--source ISO] [--auto-source] [--source-directory DIR]
                      [--index N] [--workspace DIR] [--output ISO] [--dism PATH] [--oscdimg PATH]

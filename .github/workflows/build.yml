@@ -52,6 +52,7 @@ jobs:
 
       - name: Acquire Microsoft Windows source image
         shell: pwsh
+        timeout-minutes: 45
         run: |
           $ErrorActionPreference = 'Stop'
           $sourceDir = Join-Path $env:FEATHER_ROOT 'source'

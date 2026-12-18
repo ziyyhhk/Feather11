@@ -158,10 +158,15 @@ public static class ToolLocator
                 "Windows 10 can stay installed.");
     }
 
+    // Windows build numbers are 32-bit on disk but every real client/server build fits 16 bits.
+    // A larger value is a fabricated version, not a newer servicing engine.
+    private const int MaxPlausibleBuild = 65535;
+
     internal static bool SupportsServicing(Version version, WindowsImage image) =>
-        version.Major > image.Version.Major || version.Major == image.Version.Major &&
-        (version.Minor > image.Version.Minor || version.Minor == image.Version.Minor &&
-            ServicingBase(version.Build) >= ServicingBase(image.Version.Build));
+        version.Build is > 0 and <= MaxPlausibleBuild &&
+        (version.Build >= image.Version.Build ||
+         ServicingBase(version.Build) >= ServicingBase(image.Version.Build) &&
+         version.Build >= ServicingBase(image.Version.Build));
 
     public static bool SupportsServicing(string dism, WindowsImage image) => SupportsServicing(ServicingVersionOf(dism), image);
 }

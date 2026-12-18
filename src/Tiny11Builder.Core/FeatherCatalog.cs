@@ -125,14 +125,15 @@ public static class FeatherCatalog
                 Machine(@"Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 0);
                 Machine(@"Policies\Microsoft\Edge", "StartupBoostEnabled", 0);
                 Machine(@"Policies\Microsoft\Edge", "BackgroundModeEnabled", 0);
+                Machine(@"Policies\Microsoft\Windows\Messaging", "AllowMessageSync", 0);
                 User(@"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications", "GlobalUserDisabled", 1);
+                User(@"Software\Microsoft\Messaging", "CloudServiceSyncEnabled", 0);
                 break;
             case "feather-activity-history":
                 Machine(@"Policies\Microsoft\Windows\System", "EnableActivityFeed", 0);
                 Machine(@"Policies\Microsoft\Windows\System", "PublishUserActivities", 0);
                 Machine(@"Policies\Microsoft\Windows\System", "UploadUserActivities", 0);
                 Machine(@"Policies\Microsoft\Windows\System", "AllowCrossDeviceClipboard", 0);
-                Machine(@"Policies\Microsoft\Windows\Messaging", "AllowMessageSync", 0);
                 User(@"Software\Microsoft\Windows\CurrentVersion\Privacy", "PublishUserActivities", 0);
                 User(@"Software\Microsoft\Windows\CurrentVersion\Privacy", "UploadUserActivities", 0);
                 break;
