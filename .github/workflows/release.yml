@@ -1,0 +1,142 @@
+name: Feather11 Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (must start with v, for example v0.1.0)
+        required: true
+        type: string
+      run_id:
+        description: Optional build run id whose reports should be attached
+        required: false
+        type: string
+        default: ''
+      iso_artifact_name:
+        description: Optional ISO artifact name (requires publish_iso)
+        required: false
+        type: string
+        default: ''
+      publish_iso:
+        description: Publish the Windows-derived ISO (only if you have redistribution rights)
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    name: Publish release
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate inputs
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]] || { echo "Invalid tag: $TAG"; exit 1; }
+
+      - name: Collect build reports
+        if: ${{ inputs.run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name | startswith("Feather11-reports")) | .name' | while read -r name; do
+              echo "Downloading $name"
+              gh run download "$RUN_ID" --name "$name" --dir "assets/$name"
+            done
+
+      - name: Collect and verify the ISO
+        if: ${{ inputs.publish_iso }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          ISO_ARTIFACT: ${{ inputs.iso_artifact_name }}
+        run: |
+          set -euo pipefail
+          [ -n "$RUN_ID" ] || { echo "run_id is required to publish an ISO"; exit 1; }
+          [ -n "$ISO_ARTIFACT" ] || { echo "iso_artifact_name is required to publish an ISO"; exit 1; }
+          mkdir -p iso
+          gh run download "$RUN_ID" --name "$ISO_ARTIFACT" --dir iso
+          iso_file=$(find iso -type f -name '*.iso' | head -n 1)
+          [ -n "$iso_file" ] || { echo "No ISO in the artifact"; exit 1; }
+          sha256sum "$iso_file" | tee iso.sha256
+          split -b 1900M -d -a 2 "$iso_file" "assets/Feather11.iso.part"
+          cat > assets/JOIN-ISO.md <<'EOF'
+          # Joining the ISO parts
+
+          Linux / macOS: `cat Feather11.iso.part* > Feather11.iso`
+
+          Windows: `copy /b Feather11.iso.part00+Feather11.iso.part01+Feather11.iso.part02 Feather11.iso`
+          (add every part in order), then verify with `Get-FileHash Feather11.iso -Algorithm SHA256`.
+
+          The ISO is a modified Windows image. Microsoft's Windows license terms
+          govern its use and redistribution; publish it only if you hold the
+          appropriate rights.
+          EOF
+
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          {
+            sha256sum feather/recipes/*.json feather/config/* 2>/dev/null || true
+            [ -f iso.sha256 ] && cat iso.sha256 || true
+            find assets -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum
+          } > assets/SHA256SUMS
+          cat assets/SHA256SUMS
+
+      - name: Release notes
+        env:
+          TAG: ${{ inputs.tag }}
+          PUBLISH_ISO: ${{ inputs.publish_iso }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<EOF
+          # Feather11 $TAG
+
+          A lightweight, performance-focused Windows 11 image builder based on
+          [Tiny11 Builder](https://github.com/ntdevlabs/tiny11builder). See README.md,
+          feather/docs/ARCHITECTURE.md and feather/docs/OPTIMIZATIONS.md.
+
+          ## Supported Windows version
+          Windows 11 client, 22H2 (build 22621) or newer, x64 or ARM64, serviced with
+          matching Microsoft deployment tools.
+
+          ## This release contains
+          - Build and benchmark reports supplied with this release, if any.
+          - SHA256SUMS for every attached asset.
+          - A bootable ISO split into parts: ${PUBLISH_ISO}.
+
+          ## Known limitations
+          - VM boot, idle RAM, idle CPU and boot time are measured outside GitHub
+            Actions with the procedure in feather/docs/VM-TESTING.md; they are
+            NOT TESTED in CI.
+          - The ISO is not attached by default because Microsoft's Windows license
+            governs redistribution of modified Windows images. Use the build
+            workflow in your own repository to produce it from Microsoft media.
+          - Upstream Tiny11 Builder has no standalone license file; see NOTICE.md.
+          EOF
+          cat notes.md
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --clobber
+          else
+            gh release create "$TAG" --title "Feather11 $TAG" --notes-file notes.md assets/*
+          fi

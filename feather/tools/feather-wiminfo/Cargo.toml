@@ -1,0 +1,12 @@
+[package]
+name = "feather-wiminfo"
+version = "0.1.0"
+edition = "2021"
+description = "Read WIM/ESD image metadata without mounting, DISM or administrator rights"
+publish = false
+
+[dependencies]
+
+[profile.release]
+lto = true
+strip = true

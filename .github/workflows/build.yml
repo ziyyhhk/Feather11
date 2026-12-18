@@ -1,48 +1,199 @@
-name: Build and package
+name: Feather11 Build
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
+    inputs:
+      recipe:
+        description: Feather recipe
+        type: choice
+        options: [feather11-balanced, feather11-low-ram]
+        default: feather11-balanced
+      keep_iso:
+        description: Keep the ISO as an Actions artifact (uses multi-GB artifact storage)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-jobs:
-  test:
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-      - name: Run tests
-        run: dotnet test .\tests\Tiny11Builder.Core.Tests\Tiny11Builder.Core.Tests.csproj -c Release --logger "trx;LogFileName=tests.trx"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: test-results
-          path: tests\Tiny11Builder.Core.Tests\TestResults\*.trx
-          if-no-files-found: warn
+concurrency:
+  group: feather-build-${{ github.ref }}
+  cancel-in-progress: false
 
-  package:
-    needs: test
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  FEATHER_ROOT: D:\feather
+  FEATHER_RECIPE: ${{ inputs.recipe || 'feather11-balanced' }}
+  SOURCE_ISO_URL: ${{ secrets.SOURCE_ISO_URL }}
+  SOURCE_ISO_SHA256: ${{ secrets.SOURCE_ISO_SHA256 }}
+
+jobs:
+  build:
+    name: Build Feather11 ISO
     runs-on: windows-2025
-    strategy:
-      fail-fast: false
-      matrix:
-        architecture: [x64, arm64]
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Build verified release archive
-        run: .\scripts\package.ps1 -Architecture ${{ matrix.architecture }}
-      - uses: actions/upload-artifact@v4
+
+      - name: Prepare workspace and build the CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path $env:FEATHER_ROOT | Out-Null
+          dotnet build src\Feather11.Cli\Feather11.Cli.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'The Feather CLI did not build.' }
+          $cli = (Resolve-Path 'src\Feather11.Cli\bin\Release\net8.0-windows\feather11.exe').Path
+          "FEATHER_CLI=$cli" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Acquire Microsoft Windows source image
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sourceDir = Join-Path $env:FEATHER_ROOT 'source'
+          New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
+          if ($env:SOURCE_ISO_URL) {
+            Write-Host 'Using the SOURCE_ISO_URL repository secret.'
+            $arguments = @('download', '--url', $env:SOURCE_ISO_URL, '--directory', $sourceDir)
+            if ($env:SOURCE_ISO_SHA256) { $arguments += @('--sha256', $env:SOURCE_ISO_SHA256) }
+            & $env:FEATHER_CLI @arguments
+          } else {
+            Write-Host 'Resolving the current Windows 11 ISO from Microsoft.'
+            & $env:FEATHER_CLI download --arch x64 --directory $sourceDir
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'SOURCE ACQUISITION FAILED.' }
+          $iso = Get-ChildItem -LiteralPath $sourceDir -Filter *.iso | Select-Object -First 1
+          if (-not $iso) { throw 'SOURCE ACQUISITION FAILED: no ISO was produced.' }
+          Write-Host "Source image acquired: $($iso.Name) ($([math]::Round($iso.Length / 1GB, 2)) GiB)"
+          "FEATHER_SOURCE_ISO=$($iso.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Select the Windows edition
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $json = & $env:FEATHER_CLI inspect --source $env:FEATHER_SOURCE_ISO --json
+          if ($LASTEXITCODE -ne 0) { throw 'Image inspection failed.' }
+          $images = $json | ConvertFrom-Json
+          $image = $images | Where-Object { $_.Edition -eq 'Professional' } | Select-Object -First 1
+          if (-not $image) { $image = $images | Where-Object { $_.Index -gt 0 } | Select-Object -First 1 }
+          if (-not $image) { throw 'The source has no usable Windows client image.' }
+          Write-Host "Selected index $($image.Index): $($image.Name) ($($image.Edition), build $($image.Version.Build))"
+          "FEATHER_IMAGE_INDEX=$($image.Index)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build Feather11 ISO
+        shell: pwsh
+        timeout-minutes: 240
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:FEATHER_ROOT 'out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          & $env:FEATHER_CLI build `
+            --recipe "feather\recipes\$env:FEATHER_RECIPE.json" `
+            --source $env:FEATHER_SOURCE_ISO `
+            --index $env:FEATHER_IMAGE_INDEX `
+            --workspace (Join-Path $env:FEATHER_ROOT 'work') `
+            --output (Join-Path $out 'Feather11.iso') `
+            --tools (Join-Path $env:FEATHER_ROOT 'tools') `
+            --report (Join-Path $out 'build-report.json') `
+            --turbo
+          if ($LASTEXITCODE -ne 0) { throw 'THE BUILD FAILED.' }
+
+      - name: Verify ISO integrity and boot layout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:FEATHER_ROOT 'out'
+          & $env:FEATHER_CLI verify --iso (Join-Path $out 'Feather11.iso') | Tee-Object -FilePath (Join-Path $out 'verify.json')
+          if ($LASTEXITCODE -ne 0) { throw 'ISO VERIFICATION FAILED.' }
+
+      - name: Measure installed footprint and offline configuration
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:FEATHER_ROOT 'out'
+          & .\feather\scripts\Invoke-FeatherAudit.ps1 `
+            -IsoPath (Join-Path $out 'Feather11.iso') `
+            -OutputPath (Join-Path $out 'benchmark.json') `
+            -ScratchRoot (Join-Path $env:FEATHER_ROOT 'audit')
+
+      - name: Compose build summary
+        if: always()
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:FEATHER_ROOT 'out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $verify = if (Test-Path "$out\verify.json") { Get-Content "$out\verify.json" -Raw | ConvertFrom-Json } else { $null }
+          $benchmark = if (Test-Path "$out\benchmark.json") { Get-Content "$out\benchmark.json" -Raw | ConvertFrom-Json } else { $null }
+          $summary = [ordered]@{
+            project = 'Feather11'
+            run = [ordered]@{ id = $env:GITHUB_RUN_ID; number = $env:GITHUB_RUN_NUMBER; ref = $env:GITHUB_REF; sha = $env:GITHUB_SHA }
+            recipe = $env:FEATHER_RECIPE
+            source = if ($env:FEATHER_SOURCE_ISO -and (Test-Path $env:FEATHER_SOURCE_ISO)) {
+              [ordered]@{ file = (Split-Path $env:FEATHER_SOURCE_ISO -Leaf); bytes = (Get-Item $env:FEATHER_SOURCE_ISO).Length }
+            } else { $null }
+            iso = if ($verify) { [ordered]@{ bytes = $verify.Bytes; sha256 = $verify.Sha256; editions = @($verify.Images | ForEach-Object { $_.Edition }); bootFilesOk = @($verify.MissingBootFiles).Count -eq 0 } } else { $null }
+            installedFootprint = if ($benchmark -and $benchmark.installed) { $benchmark.installed } else { 'NOT TESTED (audit failed or skipped)' }
+            services = if ($benchmark) { $benchmark.services } else { 'NOT TESTED' }
+            policies = if ($benchmark) { $benchmark.policies } else { 'NOT TESTED' }
+            packages = if ($benchmark) { $benchmark.packages } else { 'NOT TESTED' }
+            notTested = if ($benchmark) { $benchmark.notTested } else {
+              [ordered]@{ idleRam = 'No bootable VM on the hosted runner.'; idleCpu = 'No bootable VM on the hosted runner.'; bootTime = 'No bootable VM on the hosted runner.' }
+            }
+            externalVmProcedure = 'feather/docs/VM-TESTING.md'
+          }
+          $summary | ConvertTo-Json -Depth 10 | Set-Content "$out\build-summary.json" -Encoding UTF8
+          $lines = @('# Feather11 build summary', '')
+          $lines += "- Recipe: ``$($summary.recipe)``"
+          if ($summary.iso) {
+            $lines += "- ISO: $([math]::Round($summary.iso.bytes / 1MB, 1)) MiB, SHA-256 ``$($summary.iso.sha256)``"
+            $lines += "- Editions: $($summary.iso.editions -join ', '); boot files present: $($summary.iso.bootFilesOk)"
+          } else { $lines += '- ISO: NOT PRODUCED OR NOT VERIFIED' }
+          if ($benchmark -and $benchmark.installed) {
+            $lines += "- Installed footprint (pre-first-boot, volume delta): $([math]::Round($benchmark.installed.appliedBytesByVolumeDelta / 1GB, 2)) GiB"
+            $lines += "- Services: $($benchmark.services.total) total, $($benchmark.services.automatic) automatic, $($benchmark.services.disabled) disabled"
+            $lines += "- Provisioned apps: $($benchmark.packages.provisionedApps); packages: $($benchmark.packages.packages); drivers: $($benchmark.packages.drivers)"
+            $lines += "- Disabled scheduled tasks: $($benchmark.scheduledTasks.disabled) / $($benchmark.scheduledTasks.total)"
+          } else { $lines += '- Installed footprint: NOT TESTED (audit failed or skipped)' }
+          $lines += '- Idle RAM / idle CPU / boot time: NOT TESTED on the hosted runner; see feather/docs/VM-TESTING.md'
+          $lines | Set-Content "$out\build-summary.md" -Encoding UTF8
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: Tiny11Builder-win-${{ matrix.architecture }}
+          name: Feather11-reports-${{ github.run_number }}
           path: |
-            artifacts\release\*.zip
-            artifacts\release\*.sha256
-          if-no-files-found: error
+            D:\feather\out\build-report.json
+            D:\feather\out\verify.json
+            D:\feather\out\benchmark.json
+            D:\feather\out\build-summary.json
+            D:\feather\out\build-summary.md
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload ISO (opt-in)
+        if: ${{ inputs.keep_iso }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Feather11-iso-${{ github.run_number }}
+          path: D:\feather\out\Feather11.iso
+          retention-days: 1
+
+      - name: Clean up runner
+        if: always()
+        shell: pwsh
+        run: |
+          $iso = 'D:\feather\out\Feather11.iso'
+          if (Test-Path $iso) { Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null }
+          if (Test-Path 'D:\feather') {
+            Remove-Item -LiteralPath 'D:\feather' -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          if (Test-Path 'D:\feather') { Write-Warning 'Temporary build directory could not be fully removed; the runner is ephemeral.' }
+          else { Write-Host 'Temporary build files removed.' }

@@ -1,0 +1,129 @@
+name: Feather11 Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  dotnet:
+    name: .NET build and tests
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Upstream core tests
+        run: dotnet test .\tests\Tiny11Builder.Core.Tests\Tiny11Builder.Core.Tests.csproj -c Release
+      - name: Feather11 tests
+        run: dotnet test .\tests\Feather11.Tests\Feather11.Tests.csproj -c Release
+      - name: Build the headless CLI
+        run: dotnet build .\src\Feather11.Cli\Feather11.Cli.csproj -c Release
+
+  rust:
+    name: Rust WIM inspector
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: cargo test
+        run: cargo test --manifest-path feather/tools/feather-wiminfo/Cargo.toml
+        working-directory: ${{ github.workspace }}
+
+  powershell:
+    name: PowerShell and repository validation
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse every PowerShell file
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $problems = @()
+          Get-ChildItem -Recurse -Include *.ps1, *.psm1 | ForEach-Object {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$parseErrors) | Out-Null
+            foreach ($error in $parseErrors) {
+              $problems += "$($error.Extent.File):$($error.Extent.StartLineNumber): $($error.Message)"
+            }
+          }
+          if ($problems) { $problems | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
+          Write-Host 'All PowerShell files parse.'
+      - name: Validate the repository
+        shell: pwsh
+        run: .\feather\scripts\Test-FeatherRepository.ps1 -Detailed
+      - name: Validation self-tests
+        shell: pwsh
+        run: .\feather\tests\Feather11.Validation.Tests.ps1
+
+  dism-smoke:
+    name: DISM servicing smoke test
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Capture, mount, edit and verify a tiny WIM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'D:\dism-smoke'
+          New-Item -ItemType Directory -Force -Path "$root\src", "$root\mount" | Out-Null
+          Set-Content -Path "$root\src\evidence.txt" -Value 'Feather11 servicing smoke test'
+          dism.exe /Capture-Image /ImageFile:"$root\test.wim" /CaptureDir:"$root\src" /Name:smoke /Compress:fast
+          if ($LASTEXITCODE -ne 0) { throw 'Capture failed.' }
+          dism.exe /Mount-Image /ImageFile:"$root\test.wim" /Index:1 /MountDir:"$root\mount"
+          if ($LASTEXITCODE -ne 0) { throw 'Mount failed.' }
+          if (-not (Test-Path "$root\mount\evidence.txt")) { throw 'Mounted image is missing its file.' }
+          Set-Content -Path "$root\mount\second.txt" -Value 'written while mounted'
+          dism.exe /Unmount-Image /MountDir:"$root\mount" /Commit
+          if ($LASTEXITCODE -ne 0) { throw 'Commit failed.' }
+          dism.exe /Mount-Image /ImageFile:"$root\test.wim" /Index:1 /MountDir:"$root\mount" /ReadOnly
+          if ($LASTEXITCODE -ne 0) { throw 'Read-only remount failed.' }
+          if (-not (Test-Path "$root\mount\second.txt")) { throw 'Committed change is missing.' }
+          dism.exe /Unmount-Image /MountDir:"$root\mount" /Discard
+          if ($LASTEXITCODE -ne 0) { throw 'Discard failed.' }
+          Remove-Item -LiteralPath $root -Recurse -Force
+          Write-Host 'DISM capture/mount/commit/remount works on this runner.'
+      - name: Acquire and validate Microsoft oscdimg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet build src\Feather11.Cli\Feather11.Cli.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'The CLI did not build.' }
+          $cli = (Resolve-Path 'src\Feather11.Cli\bin\Release\net8.0-windows\feather11.exe').Path
+          & $cli tools --directory D:\feather-tools
+          if ($LASTEXITCODE -ne 0) { throw 'oscdimg acquisition failed.' }
+          Remove-Item -LiteralPath D:\feather-tools -Recurse -Force -ErrorAction SilentlyContinue
+
+  yaml:
+    name: Workflow YAML syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse every workflow with PyYAML
+        run: |
+          python3 -c "import yaml" 2>/dev/null || pip install --quiet pyyaml
+          python3 - <<'PY'
+          import glob, sys, yaml
+          bad = False
+          for path in sorted(glob.glob('.github/workflows/*.yml')):
+              try:
+                  with open(path, encoding='utf-8') as handle:
+                      yaml.safe_load(handle)
+                  print('OK  ', path)
+              except Exception as error:
+                  print('FAIL', path, error)
+                  bad = True
+          sys.exit(1 if bad else 0)
+          PY

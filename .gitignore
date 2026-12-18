@@ -10,3 +10,10 @@ TestResults/
 *.swm
 *.vhd
 *.vhdx
+*.log
+*.trx
+*.part
+*.download
+oscdimg.exe
+feather/out/
+feather/audit/

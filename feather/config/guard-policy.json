@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "forbiddenOptions": [
+    "remove-wow64",
+    "remove-desktop-netfx",
+    "remove-ime-files",
+    "remove-speech-files",
+    "remove-print-drivers",
+    "edge-files",
+    "onedrive-files",
+    "device-encryption",
+    "hardware-bypass"
+  ],
+  "forbiddenExpertKinds": [
+    "ProvisionedApp",
+    "SystemApp",
+    "Feature",
+    "Capability",
+    "Package",
+    "ComponentPayload",
+    "FilePayload"
+  ],
+  "allowedExpertKinds": [
+    "Service"
+  ],
+  "allowedExpertModes": {
+    "Service": [
+      "Disable"
+    ]
+  },
+  "protectedServices": [
+    "wuauserv",
+    "UsoSvc",
+    "WaaSMedicSvc",
+    "BITS",
+    "TrustedInstaller",
+    "msiserver",
+    "sppsvc",
+    "WinDefend",
+    "WdFilter",
+    "WdNisSvc",
+    "SecurityHealthService",
+    "Sense",
+    "EventLog",
+    "mpssvc",
+    "BFE",
+    "WinREAgent",
+    "VSS",
+    "SystemRestore",
+    "RpcSs",
+    "DcomLaunch",
+    "BrokerInfrastructure",
+    "SystemEventsBroker",
+    "gpsvc",
+    "ProfSvc",
+    "UserManager",
+    "Power",
+    "PlugPlay",
+    "CoreMessagingRegistrar",
+    "Themes",
+    "Dhcp",
+    "Dnscache",
+    "NlaSvc",
+    "netprofm",
+    "Wcmsvc",
+    "Nsi",
+    "Audiosrv",
+    "AudioEndpointBuilder",
+    "TabletInputService",
+    "camsvc",
+    "WpnService",
+    "WpnUserService"
+  ],
+  "protectedRegistryFragments": [
+    "Microsoft\\Windows Defender",
+    "Policies\\Microsoft\\Windows Defender",
+    "Microsoft\\Windows\\WindowsUpdate",
+    "Policies\\Microsoft\\Windows\\WindowsUpdate",
+    "Microsoft\\Windows NT\\CurrentVersion\\Winlogon",
+    "Microsoft\\Windows NT\\CurrentVersion\\SPP",
+    "Microsoft\\Windows NT\\CurrentVersion\\SL",
+    "Policies\\Microsoft\\Windows\\Installer"
+  ]
+}

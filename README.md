@@ -1,108 +1,169 @@
-# Tiny11 Builder
+# Feather11
 
-**Build a smaller Windows 11 installer. Choose what stays.**
+An extremely lightweight, performance-focused Windows 11 image builder.
 
-Start with an official Microsoft image or your own ISO, choose the apps and
-features you want, and create your installer in a native Windows app.
-Your original source media is left unchanged.
+Feather11 is an independent fork of
+[ntdevlabs/tiny11builder](https://github.com/ntdevlabs/tiny11builder). It keeps
+the upstream WinUI builder, servicing engine, PowerShell builders and tests,
+and adds a Feather optimization layer, Feather recipes, a headless build CLI,
+a Rust WIM inspector and a GitHub Actions pipeline that produces and verifies
+a bootable ISO on ephemeral Windows runners.
 
-[**Download for Windows**](https://github.com/ntdevlabs/tiny11builder/releases/latest) ·
-[What's new in 0.2.0](docs/release-notes-0.2.0.md) ·
-[Watch the 0.2.0 demo](https://youtu.be/Ijp3J8SYqLc) ·
-[Get help or report a problem](https://github.com/ntdevlabs/tiny11builder/issues)
+> **Status:** the pipeline is implemented in this repository. Measurements
+> that a GitHub-hosted runner cannot take (idle RAM, idle CPU, boot time,
+> interactive application tests) are reported as **NOT TESTED** until someone
+> runs the documented VM procedure. No number in this project is invented.
 
-![Tiny11 Builder: choose Tiny11, Tiny11 Core or Custom from the welcome screen](docs/images/ui-welcome.png)
+## What Feather11 changes
 
-## Get started
+Feather11 builds on the upstream **Regular / serviceable** engine. It never
+uses the upstream Core pruning path in its shipped recipes, so Windows Update,
+Windows Defender, the component store, recovery (WinRE) and the modern Windows
+11 shell remain intact.
 
-1. **Download and extract the whole ZIP.** Choose **x64** for Intel/AMD PCs or
-   **ARM64** for Windows on ARM.
-2. **Open `Tiny11Builder.exe`.** Approve the administrator prompt.
-3. **Choose your Windows image and what to keep.** Download an official image
-   in the app or select your own, review your choices, then build your ISO.
+| Profile | Purpose | Adds over the other |
+| --- | --- | --- |
+| `feather11-balanced` | Recommended default | Debloat, ad/Copilot/Widgets suppression, web search off, telemetry reduction, background-app limits, activity-history off, reversible task disabling, shell delay trimming |
+| `feather11-low-ram` | For low-memory machines | Everything in Balanced plus Xbox/services removal, OneDrive sync off, Search indexing off and SysMain off (documented tradeoffs) |
 
-The app includes its .NET runtime. For image-tool requirements and a full
-walkthrough, see the [usage guide](docs/usage.md).
+Every recipe is a normal upstream `BuildRecipe`, so the WinUI app can load it
+with **Load recipe**, and the CLI can build it. No custom binary format.
 
-## Pick a starting point
+### The Feather option layer
 
-| Choose | When it fits |
+The upstream policy catalog is extended by `FeatherCatalog`:
+
+- Offline registry policies are applied **after** upstream policies, so the
+  final value never depends on the order of IDs in a recipe.
+- Service tweaks never create a phantom service: a missing service key is
+  skipped and logged.
+- Scheduled tasks are **disabled in place** by rewriting `Enabled` in their
+  XML with the original UTF-16 encoding. The task file is kept, so restoring it
+  is a one-value change.
+- Feather options are marked `CustomOnly` and can never leak into the upstream
+  Tiny11 / Tiny11 Core / Balanced / Minimal presets.
+
+The exact registry values, their documented effect, risk and restore path are
+in `feather/docs/OPTIMIZATIONS.md` and
+`feather/docs/research/privacy-policy-map.md`.
+
+### What is deliberately kept
+
+Edge/WebView2, WOW64, .NET Framework, IMEs, speech/OCR, print drivers,
+Defender, firewall, Windows Update, WinRE, networking, audio, input, push
+notifications and the Windows 11 visual style. Shipped recipes reject
+`device-encryption`, `hardware-bypass` and every irreversible payload removal.
+See `feather/config/feather-options.md`.
+
+## Cloud build
+
+All image processing is designed to run in GitHub Actions, never on a small
+local disk.
+
+| Workflow | Purpose |
 | --- | --- |
-| **Tiny11** | A leaner image that keeps Windows Update, Defender and recovery. |
-| **Custom** | Choose removals yourself, or load a recipe and adjust it to your needs. |
-| **Tiny11 Core** | Disposable test VMs. Removes update and recovery support and disables Defender. |
+| `.github/workflows/build.yml` | Resolves Microsoft's current Windows 11 ISO, builds a Feather ISO, verifies it, measures the applied footprint and uploads small reports |
+| `.github/workflows/test.yml` | .NET tests, Rust tests, PowerShell validation, DISM servicing smoke test, workflow YAML syntax |
+| `.github/workflows/benchmark.yml` | Re-measures a kept ISO artifact offline |
+| `.github/workflows/cleanup.yml` | Prunes old Actions artifacts |
+| `.github/workflows/release.yml` | Publishes reports/checksums and, only if you opt in, the ISO |
+| `.github/workflows/upstream-ci.yml` | The preserved upstream .NET test/package pipeline |
 
-> **Try your image in a virtual machine first.** Core cannot be updated or
-> serviced. Advanced Custom removals can break Windows, apps or devices.
+The source image is obtained from Microsoft: the CLI resolves the current
+official download or accepts a direct Microsoft `.iso` link from the
+`SOURCE_ISO_URL` repository secret (a signed link expires; see
+`feather/docs/BUILDING.md`). Third-party mirrors are rejected in code.
 
-## More control in 0.2.0
+**ISO retention is opt-in.** GitHub plans include a small artifact storage
+allowance and multi-GB Windows ISOs exceed it, so `build.yml` keeps the ISO
+only when `keep_iso` is selected. The build still generates, verifies and
+reports the ISO (size and SHA-256) on every run, then deletes it from the
+ephemeral runner.
 
-- **Reuse a setup you like.** Load a recipe, review its selected removals,
-  and adapt it to another Windows image.
-- **Know what will change.** Browse the Tiny11 and Core removal plans, or
-  export a complete list of components for a closer look.
-- **Bring updates along.** Add local Windows update packages before building,
-  in the order your image needs.
-- **Use your language.** English and Simplified Chinese are included.
-  Additional languages can use [translation files](docs/translation.md).
-- **Go further with Custom.** Fine-tune individual removals and create a
-  smaller installer from your own Windows image.
+## Measured vs. not measured
 
-Turbo mode speeds up processing. Interrupted builds can resume once a saved
-image checkpoint is available.
+Real measurements taken by CI (`feather/scripts/Invoke-FeatherAudit.ps1`):
 
-[Read the full 0.2.0 release notes](docs/release-notes-0.2.0.md)
+- ISO size and SHA-256; boot files present; editions inside the WIM.
+- Installed footprint of the applied image measured as a volume delta before
+  first boot (not the compressed ISO size).
+- Service start-type counts, key policy values, provisioned apps, packages,
+  capabilities, drivers, startup entries and disabled task counts.
 
-## Watch what's new
+**NOT TESTED in CI** because GitHub-hosted runners cannot boot a nested Windows
+desktop VM: idle RAM, idle CPU, boot time, first-boot OOBE, interactive shell,
+audio, sleep/resume and application compatibility. `feather/docs/VM-TESTING.md`
+defines a reproducible external procedure and `Measure-FeatherVM.ps1` collects
+the guest measurements.
 
-[![Watch the Tiny11 Builder 0.2.0 showcase on YouTube](docs/images/video-0.2.0.jpg)](https://youtu.be/Ijp3J8SYqLc)
+## Building
 
-## A look inside
+### In GitHub Actions (recommended)
 
-| See what a preset removes | Check your build before starting |
-| --- | --- |
-| ![Tiny11 preset details and its removal plan](docs/images/ui-presets.png) | ![Review of the selected Windows image, output and build options](docs/images/ui-review.png) |
+1. Push this repository to GitHub.
+2. Run **Feather11 Build** (`workflow_dispatch`), choose a recipe.
+3. Download the `Feather11-reports-*` artifact. Select `keep_iso` only if your
+   plan has storage for a multi-GB ISO.
 
-## Compatibility and advanced use
+### On a Windows host
 
-Windows 11 images from **22H2 onward** are supported. Insider and Canary builds
-need compatible Microsoft image tools; Windows Server is not supported.
-See [requirements and compatibility](docs/usage.md) before choosing a source.
+Requirements: Windows 10 2004 or newer, administrator rights, .NET 8 SDK,
+PowerShell 7, and at least 25 GB free on an NTFS scratch drive (more for a
+full Windows source image).
 
-<details>
-<summary>Looking for deeper customization or a very small image?</summary>
+```powershell
+dotnet build .\src\Feather11.Cli\Feather11.Cli.csproj -c Release
+$cli = ".\src\Feather11.Cli\bin\Release\net8.0-windows\feather11.exe"
 
-Custom includes individual app, component, service, file, driver and font
-removals, plus optional installer cleanup.
+# Download Microsoft's current Windows 11 ISO (or use your own official ISO)
+& $cli download --arch x64 --directory D:\feather\source
 
-The bundled [extreme recipe](recipes/cd700-custom.json) is a starting point
-for experimenting with much smaller images, not another build mode.
-CD size is an optional target, not a guarantee for every Windows image.
-Test the result in an isolated virtual machine.
+# Inspect editions, then build
+& $cli inspect --source D:\feather\source\Win11.iso
+& $cli build --recipe feather\recipes\feather11-balanced.json `
+    --source D:\feather\source\Win11.iso --index 6 `
+    --workspace D:\feather\work --output D:\feather\out\Feather11.iso `
+    --tools D:\feather\tools --report D:\feather\out\build-report.json
 
-See the [usage guide](docs/usage.md) for the controls and their tradeoffs.
+# Verify the ISO
+& $cli verify --iso D:\feather\out\Feather11.iso
+```
 
-</details>
+The original WinUI app still builds and runs from
+`src/Tiny11Builder.App`; see `docs/usage.md` for upstream instructions and
+`feather/docs/BUILDING.md` for the Feather CLI.
 
-## Help keep the next update coming
+## Tests
 
-Tiny11 Builder grows through testing and feedback from people using it.
-If it saves you time, a contribution helps fund development, testing across
-Windows releases, and fixes for real-world problems.
+```powershell
+dotnet test .\tests\Tiny11Builder.Core.Tests\Tiny11Builder.Core.Tests.csproj
+dotnet test .\tests\Feather11.Tests\Feather11.Tests.csproj
+.\feather\scripts\Test-FeatherRepository.ps1 -Detailed
+.\feather\tests\Feather11.Validation.Tests.ps1
+cargo test --manifest-path feather\tools\feather-wiminfo\Cargo.toml
+```
 
-**[Sponsor monthly](https://github.com/sponsors/ntdevlabs)** ·
-**[Send a one-time thanks](https://ko-fi.com/ntdev)**
+## Repository layout
 
-You can also use [Patreon](https://www.patreon.com/ntdev) or
-[PayPal](https://paypal.me/ntdev2).
+```
+feather/                 Feather11-specific sources and docs
+  config/                Option contract and guard policy
+  recipes/               Portable Feather recipes
+  scripts/               Validation, audit and VM measurement
+  tools/feather-wiminfo/  Dependency-free Rust WIM metadata reader
+  docs/                  Architecture, optimizations, benchmarking, VM testing
+src/Tiny11Builder.Core/  Upstream servicing engine + FeatherCatalog
+src/Tiny11Builder.App/   Upstream WinUI app
+src/Feather11.Cli/       Headless build CLI used by Actions
+tests/                   Upstream and Feather test suites
+.github/workflows/       Build, test, benchmark, cleanup, release
+```
 
-**Every feature is free, whether you donate or not.** Clear bug reports,
-testing in a VM, and sharing the [demo](https://youtu.be/Ijp3J8SYqLc) help too.
+## Attribution and licensing
 
----
-
-[Usage and build instructions](docs/usage.md) ·
-[Translation guide](docs/translation.md) ·
-[Attribution and distribution notices](NOTICE.md)
-
-The original PowerShell builders remain in this repository.
+Feather11 is based on Tiny11 Builder by ntdevlabs. Upstream copyright and
+notices are preserved in `NOTICE.md`; the original PowerShell builders and the
+WinUI application remain in this repository. The upstream checkout has no
+standalone license file, so this fork does not assign a license to upstream
+material. Microsoft Windows media, activation and redistribution remain subject
+to Microsoft's terms. See `NOTICE.md` before redistributing anything.

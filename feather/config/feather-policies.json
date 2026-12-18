@@ -1,0 +1,4 @@
+{
+  "documentation": "Optional external policy overlay used by validation tooling. The runtime Feather policy catalog is src\\Tiny11Builder.Core\\FeatherCatalog.cs; this file is empty by default. A bare array is also accepted. Each entry needs: hive (Software, DefaultUser or System), key (registry key relative to the hive), name (registry value name), type (DWord, QWord, String, ExpandString, MultiString, Binary or None), value (registry data, may be 0, false or an empty string), option (Feather cleanup option ID that owns the change) and rationale (why the change is safe). Entries must not start with a protectedRegistryFragments prefix from guard-policy.json, and the same hive/key/name triple must not appear twice with different values.",
+  "policies": []
+}

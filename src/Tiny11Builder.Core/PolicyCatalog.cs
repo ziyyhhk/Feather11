@@ -54,6 +54,20 @@ public static class PolicyCatalog
                 User(@"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1);
                 Machine(@"Policies\Microsoft\Windows\Windows Search", "AllowCloudSearch", 0);
                 Machine(@"Policies\Microsoft\Windows\Windows Search", "EnableDynamicContentInWSB", 0);
+                Machine(@"Policies\Microsoft\Windows\Windows Search", "DisableWebSearch", 1);
+                Machine(@"Policies\Microsoft\Windows\Windows Search", "ConnectedSearchUseWeb", 0);
+                Machine(@"Policies\Microsoft\Windows\Windows Search", "ConnectedSearchUseWebOverMeteredConnection", 0);
+                Machine(@"Policies\Microsoft\Windows\Windows Search", "AllowCortana", 0);
+                break;
+            case "maps":
+                values.Add(new(PolicyHive.System, @"{ControlSet}\Services\MapsBroker", "Start", 4));
+                break;
+            case "xbox":
+                foreach (var service in new[] { "XblAuthManager", "XblGameSave", "XboxNetApiSvc", "XboxGipSvc" })
+                    values.Add(new(PolicyHive.System, $@"{{ControlSet}}\Services\{service}", "Start", 4));
+                Machine(@"Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0);
+                User(@"System\GameConfigStore", "GameDVR_Enabled", 0);
                 break;
             case "onedrive":
                 Machine(@"Policies\Microsoft\Windows\OneDrive", "DisableFileSyncNGSC", 1);
@@ -62,6 +76,8 @@ public static class PolicyCatalog
                 foreach (var name in new[] { "HideFirstRunExperience" }) Machine(@"Policies\Microsoft\Edge", name, 1);
                 foreach (var name in new[] { "HubsSidebarEnabled", "ShowRecommendationsEnabled", "UserFeedbackAllowed", "SpotlightExperiencesAndRecommendationsEnabled" })
                     Machine(@"Policies\Microsoft\Edge", name, 0);
+                Machine(@"Policies\Microsoft\Edge", "StartupBoostEnabled", 0);
+                Machine(@"Policies\Microsoft\Edge", "BackgroundModeEnabled", 0);
                 break;
             case "oobe":
                 Machine(@"Policies\Microsoft\Windows\OOBE", "DisablePrivacyExperience", 1);

@@ -1,0 +1,107 @@
+name: Feather11 Benchmark
+
+on:
+  workflow_call:
+    inputs:
+      artifact_name:
+        required: true
+        type: string
+      run_id:
+        required: false
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      artifact_name:
+        description: Name of the Feather11 ISO artifact
+        required: true
+        type: string
+      run_id:
+        description: Workflow run that owns the artifact
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  measure:
+    name: Measure the built image offline
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Download the ISO artifact from this run
+        if: ${{ inputs.run_id == '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: D:\feather\iso
+
+      - name: Download the ISO artifact from another run
+        if: ${{ inputs.run_id != '' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download ${{ inputs.run_id }} --name ${{ inputs.artifact_name }} --dir D:\feather\iso
+
+      - name: Locate the ISO
+        shell: pwsh
+        run: |
+          $iso = Get-ChildItem -LiteralPath D:\feather\iso -Recurse -Filter *.iso | Select-Object -First 1
+          if (-not $iso) { throw 'No ISO found in the artifact. Was the build run with keep_iso=true?' }
+          Write-Host "ISO: $($iso.FullName) ($([math]::Round($iso.Length / 1GB, 2)) GiB)"
+          "FEATHER_ISO=$($iso.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Measure installed footprint and offline configuration
+        shell: pwsh
+        timeout-minutes: 60
+        run: |
+          .\feather\scripts\Invoke-FeatherAudit.ps1 `
+            -IsoPath $env:FEATHER_ISO `
+            -OutputPath D:\feather\out\benchmark.json `
+            -ScratchRoot D:\feather\audit
+
+      - name: Summarize
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path D:\feather\out\benchmark.json) {
+            $report = Get-Content D:\feather\out\benchmark.json -Raw | ConvertFrom-Json
+            @(
+              '# Feather11 benchmark',
+              '',
+              "- Edition: $($report.image.edition) ($($report.image.architecture), $($report.image.version))",
+              "- Applied footprint: $([math]::Round($report.installed.appliedBytesByVolumeDelta / 1GB, 2)) GiB",
+              "- Services: $($report.services.total), automatic $($report.services.automatic), disabled $($report.services.disabled)",
+              "- Provisioned apps: $($report.packages.provisionedApps), packages $($report.packages.packages), drivers $($report.packages.drivers)",
+              "- Idle RAM / CPU / boot time: NOT TESTED (hosted runner cannot boot the image); see feather/docs/VM-TESTING.md"
+            ) | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+          } else {
+            '- Benchmark produced no report.' | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+          }
+
+      - name: Upload benchmark
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Feather11-benchmark-${{ github.run_number }}
+          path: D:\feather\out\benchmark.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Clean up runner
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path $env:FEATHER_ISO) { Dismount-DiskImage -ImagePath $env:FEATHER_ISO -ErrorAction SilentlyContinue | Out-Null }
+          Remove-Item -LiteralPath D:\feather -Recurse -Force -ErrorAction SilentlyContinue

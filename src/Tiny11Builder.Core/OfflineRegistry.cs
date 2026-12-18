@@ -31,10 +31,15 @@ public sealed class OfflineRegistry : IOfflineRegistry
         using (var select = system.OpenSubKey("Select"))
             current = select?.GetValue("Current") is int c && c is > 0 and < 1000 ? c : 1;
         var controlSet = $"ControlSet{current:D3}";
-        foreach (var id in recipe.SelectedOptions)
+        foreach (var id in recipe.SelectedOptions.Where(id => !FeatherCatalog.IsFeatherOption(id)))
             foreach (var value in PolicyCatalog.ForOption(id))
                 Set(value.Hive switch { PolicyHive.Software => software, PolicyHive.DefaultUser => user, _ => system },
                     value.Key.Replace("{ControlSet}", controlSet, StringComparison.Ordinal), value.Name, value.Value, log);
+        // Feather policies run last so a Feather option always owns the final value.
+        foreach (var value in FeatherCatalog.PoliciesFor(recipe.SelectedOptions))
+            Set(value.Hive switch { PolicyHive.Software => software, PolicyHive.DefaultUser => user, _ => system },
+                value.Key.Replace("{ControlSet}", controlSet, StringComparison.Ordinal), value.Name, value.Value, log);
+        FeatherCatalog.ApplyTasks(mountDirectory, recipe.SelectedOptions, log);
         if (recipe.PreferLocalAccount)
             Set(software, @"Microsoft\Windows\CurrentVersion\OOBE", "BypassNRO", 1, log);
         if (recipe.Flavor == BuildFlavor.Core)
@@ -72,6 +77,16 @@ public sealed class OfflineRegistry : IOfflineRegistry
     {
         try
         {
+            // Never create a phantom service: writing Start under a missing service key would fabricate one.
+            if (path.Contains(@"\Services\", StringComparison.OrdinalIgnoreCase))
+            {
+                using var probe = root.OpenSubKey(path);
+                if (probe is null)
+                {
+                    log($"Policy skipped, service key not present: {path}\\{name}");
+                    return;
+                }
+            }
             using var key = OpenWriteKey(root, path);
             var bytes = value is int number ? BitConverter.GetBytes(number) :
                 System.Text.Encoding.Unicode.GetBytes((string)value + "\0");
