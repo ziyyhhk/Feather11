@@ -49,7 +49,7 @@
   "KeepWorkingFiles": false,
   "TurboMode": true,
   "RemoveRedundantData": true,
-  "OmitNetFx3SetupPayload": true,
+  "OmitNetFx3SetupPayload": false,
   "IsoSizeLimitBytes": null,
   "ShrinkBootImage": false
 }

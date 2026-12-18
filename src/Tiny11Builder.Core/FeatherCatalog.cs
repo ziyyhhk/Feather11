@@ -22,7 +22,9 @@ public static class FeatherCatalog
         new("feather-telemetry-off", "Feather: reduce optional diagnostics",
             "Lower diagnostic data to the minimum policy value, disable feedback prompts, Error Reporting, application-compatibility inventory and the telemetry/WAP-push services. Security and update servicing are not touched."),
         new("feather-background-apps", "Feather: stop background app activity",
-            "Deny background execution to packaged apps, turn off Delivery Optimization peering, Edge background mode and startup boost. Foreground apps and notifications keep working."),
+            "Turn off Delivery Optimization peering, Edge background mode and startup boost, and message sync. Foreground apps and notifications keep working."),
+        new("feather-deny-background-apps", "Feather: deny background execution to apps",
+            "Force-deny background execution to packaged apps and turn off the user background-apps setting. Low-RAM profile only: Microsoft documents that Search and some apps may not behave as expected."),
         new("feather-activity-history", "Feather: disable activity history and cross-device sync",
             "Stop publishing or uploading activity history, disable cross-device clipboard and message sync. Local clipboard history is kept."),
         new("feather-shell-responsiveness", "Feather: trim artificial shell delays",
@@ -30,15 +32,16 @@ public static class FeatherCatalog
         new("feather-tasks", "Feather: disable telemetry and CEIP scheduled tasks",
             "Disable a reviewed allowlist of compatibility, CEIP and error-reporting tasks by setting Enabled=false in their XML. Task files are retained for a one-value restore."),
         new("feather-legacy-services", "Feather: disable legacy optional services",
-            "Disable retail demo, remote registry, media sharing, fax and the maps broker when those features are not used. Each service is documented with its restore command."),
+            "Disable retail demo, remote registry, media sharing and fax when those features are not used. Each service is documented with its restore command."),
         new("feather-lowram-services", "Feather: disable Search indexing and SysMain",
             "Low-RAM profile only. Start-menu search still opens but local indexed results are degraded, and prefetching stops. Reversible from an elevated prompt."),
         new("feather-lowram-tasks", "Feather: disable extra background tasks",
-            "Low-RAM profile only. Disable feedback, disk-diagnostic and CEIP tasks in addition to the balanced task set.")
+            "Low-RAM profile only. Disable feedback and disk-diagnostic tasks in addition to the balanced task set.")
     ];
 
     public static IReadOnlyList<TaskTarget> TaskTargets { get; } =
-    [        new("feather-tasks", @"Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser",
+    [
+        new("feather-tasks", @"Microsoft\Windows\Application Experience\Microsoft Compatibility Appraiser",
             "Compatibility telemetry used for upgrade rollout scoring"),
         new("feather-tasks", @"Microsoft\Windows\Application Experience\ProgramDataUpdater",
             "Application-experience data collection"),
@@ -121,13 +124,15 @@ public static class FeatherCatalog
                 Service("dmwappushservice", 4);
                 break;
             case "feather-background-apps":
-                Machine(@"Policies\Microsoft\Windows\AppPrivacy", "LetAppsRunInBackground", 2);
                 Machine(@"Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 0);
                 Machine(@"Policies\Microsoft\Edge", "StartupBoostEnabled", 0);
                 Machine(@"Policies\Microsoft\Edge", "BackgroundModeEnabled", 0);
                 Machine(@"Policies\Microsoft\Windows\Messaging", "AllowMessageSync", 0);
-                User(@"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications", "GlobalUserDisabled", 1);
                 User(@"Software\Microsoft\Messaging", "CloudServiceSyncEnabled", 0);
+                break;
+            case "feather-deny-background-apps":
+                Machine(@"Policies\Microsoft\Windows\AppPrivacy", "LetAppsRunInBackground", 2);
+                User(@"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications", "GlobalUserDisabled", 1);
                 break;
             case "feather-activity-history":
                 Machine(@"Policies\Microsoft\Windows\System", "EnableActivityFeed", 0);
@@ -146,7 +151,6 @@ public static class FeatherCatalog
                 Service("RemoteRegistry", 4);
                 Service("WMPNetworkSvc", 4);
                 Service("Fax", 4);
-                Service("MapsBroker", 4);
                 break;
             case "feather-lowram-services":
                 Service("WSearch", 4);

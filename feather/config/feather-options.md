@@ -10,7 +10,8 @@ stable, lower-case and unique.
 | Option ID | Profiles | Purpose | Owner |
 | --- | --- | --- | --- |
 | `feather-telemetry-off` | Balanced, Low-RAM | Reduce optional diagnostics: telemetry policy, feedback notifications, Error Reporting, Application Compatibility inventory, `DiagTrack`, `dmwappushservice`. Required security and update diagnostics are not blocked. | Privacy Engineer |
-| `feather-background-apps` | Balanced, Low-RAM | Deny background execution to packaged apps, turn off Delivery Optimization peering, Edge background mode / startup boost, and message sync. | CPU Engineer |
+| `feather-background-apps` | Balanced, Low-RAM | Turn off Delivery Optimization peering, Edge background mode / startup boost, and message sync. | CPU Engineer |
+| `feather-deny-background-apps` | Low-RAM only | Force-deny background execution to packaged apps and turn off the user background-apps setting. Microsoft documents that Search and some apps may not behave as expected, so it is not in Balanced. | RAM Engineer |
 | `feather-activity-history` | Balanced, Low-RAM | Stop activity-history publication/upload and cross-device clipboard sync. | Privacy Engineer |
 | `feather-shell-responsiveness` | Balanced, Low-RAM | Remove artificial shell delays (startup delay, menu delay) and Store suggestions in Open-with / new-app alerts. | UI Responsiveness Engineer |
 | `feather-tasks` | Balanced, Low-RAM | Disable a reviewed allowlist of telemetry, CEIP and error-reporting scheduled tasks by editing their XML `Enabled` value. Files are kept so the change is reversible. | Scheduled Tasks Engineer |

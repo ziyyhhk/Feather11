@@ -116,15 +116,24 @@ jobs:
           ## This release contains
           - Build and benchmark reports supplied with this release, if any.
           - SHA256SUMS for every attached asset.
-          - A bootable ISO split into parts: ${PUBLISH_ISO}.
+          EOF
+          if [ "$PUBLISH_ISO" = "true" ]; then
+            cat >> notes.md <<'EOF'
+          - The bootable ISO, split into parts smaller than GitHub's 2 GiB asset limit, plus JOIN-ISO.md.
+          EOF
+          else
+            cat >> notes.md <<'EOF'
+          - No ISO. Microsoft's Windows license governs redistribution of modified
+            Windows images, so the ISO is not attached by default. Run the build
+            workflow in your own repository to produce it from Microsoft media.
+          EOF
+          fi
+          cat >> notes.md <<'EOF'
 
           ## Known limitations
           - VM boot, idle RAM, idle CPU and boot time are measured outside GitHub
             Actions with the procedure in feather/docs/VM-TESTING.md; they are
             NOT TESTED in CI.
-          - The ISO is not attached by default because Microsoft's Windows license
-            governs redistribution of modified Windows images. Use the build
-            workflow in your own repository to produce it from Microsoft media.
           - Upstream Tiny11 Builder has no standalone license file; see NOTICE.md.
           EOF
           cat notes.md

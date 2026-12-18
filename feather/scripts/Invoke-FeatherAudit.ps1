@@ -125,8 +125,8 @@ try {
         Write-Host "Applying image to $apply (this takes several minutes)"
         Invoke-Checked dism.exe @('/English', "/Apply-Image", "/ImageFile:$wim", "/Index:$Index", "/ApplyDir:$apply", '/CheckIntegrity', "/LogPath:$dismLog")
         $after = (Get-PSDrive -Name $volumeName).Used
-        $files = Get-ChildItem -LiteralPath $apply -Recurse -Force -File
-        $directories = Get-ChildItem -LiteralPath $apply -Recurse -Force -Directory
+        $files = @(Get-ChildItem -LiteralPath $apply -Recurse -Force -File)
+        $directories = @(Get-ChildItem -LiteralPath $apply -Recurse -Force -Directory)
         $report.installed = [ordered]@{
             appliedBytesByVolumeDelta = [long]($after - $before)
             logicalFileBytes = [long](($files | Measure-Object -Property Length -Sum).Sum)
@@ -215,7 +215,7 @@ try {
         $folderEntries = @($startupFolders | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-ChildItem -LiteralPath $_ -Force }).Count
         $report.startup = [ordered]@{ runEntries = $runEntries; startupFolderEntries = $folderEntries }
 
-        $tasks = Get-ChildItem -LiteralPath (Join-Path $apply 'Windows\System32\Tasks') -Recurse -File -ErrorAction SilentlyContinue
+        $tasks = @(Get-ChildItem -LiteralPath (Join-Path $apply 'Windows\System32\Tasks') -Recurse -File -ErrorAction SilentlyContinue)
         $disabled = 0
         foreach ($task in $tasks) {
             $xml = [System.IO.File]::ReadAllText($task.FullName)

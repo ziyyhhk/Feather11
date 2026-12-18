@@ -51,6 +51,11 @@ supported component cleanup.
 
 - One edition is exported, compact installation is requested in the answer
   file, and the final install image uses recovery compression.
+- The engineering target is an installed system that fits in 8 GiB where
+  technically feasible. The audit measures the pre-first-boot applied
+  footprint; Compact OS can make the post-setup footprint smaller, but that can
+  only be confirmed in a VM. Feather11 does not claim the target is met without
+  a measurement.
 - Superseded components are cleaned with `/StartComponentCleanup` **without**
   `/ResetBase`, so installed updates can still be uninstalled.
 - The optional `.NET 3.5` setup payload is omitted from the ISO. .NET 3.5 can

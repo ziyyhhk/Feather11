@@ -80,8 +80,18 @@ public sealed class OfflineRegistry : IOfflineRegistry
             // Never create a phantom service: writing Start under a missing service key would fabricate one.
             if (path.Contains(@"\Services\", StringComparison.OrdinalIgnoreCase))
             {
-                using var probe = root.OpenSubKey(path);
-                if (probe is null)
+                bool exists;
+                try
+                {
+                    using var probe = root.OpenSubKey(path);
+                    exists = probe is not null;
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // The key exists but is ACL-protected; the write path below has backup/restore privileges.
+                    exists = true;
+                }
+                if (!exists)
                 {
                     log($"Policy skipped, service key not present: {path}\\{name}");
                     return;

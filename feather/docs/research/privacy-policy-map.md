@@ -1,4 +1,4 @@
-# Privacy policy map
+﻿# Privacy policy map
 
 Registry map for the three Feather-owned privacy options. Owner: Privacy
 Engineer (role 23), with Windows architecture review (role 3). This file is the
@@ -59,12 +59,12 @@ Notes:
 
 ## feather-background-apps
 
-Purpose: deny background execution to packaged apps, turn off Delivery
+Purpose: turn off Delivery
 Optimization peering, Edge background mode/startup boost and message sync.
 
 | Option | Setting | Hive | Registry path | Value name | Type | Value | What Microsoft documents it does | Risk/tradeoff | How to restore |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `feather-background-apps` | Let Windows apps run in the background | SOFTWARE | `Policies\Microsoft\Windows\AppPrivacy` | `LetAppsRunInBackground` | REG_DWORD | `2` | App Privacy "Force Deny": Windows apps cannot run in the background. Microsoft notes that some apps, including Cortana and Search, might not function as expected. | Packaged apps lose background tasks: mail/message sync, live tiles, background updates and some app notifications. Foreground use still works. | Delete the value (User in control) or set `0`. |
+| `feather-deny-background-apps` | Let Windows apps run in the background | SOFTWARE | `Policies\Microsoft\Windows\AppPrivacy` | `LetAppsRunInBackground` | REG_DWORD | `2` | App Privacy "Force Deny": Windows apps cannot run in the background. Microsoft notes that some apps, including Cortana and Search, might not function as expected. | Packaged apps lose background tasks: mail/message sync, live tiles, background updates and some app notifications. Foreground use still works. | Delete the value (User in control) or set `0`. |
 | `feather-background-apps` | Delivery Optimization download mode | SOFTWARE | `Policies\Microsoft\Windows\DeliveryOptimization` | `DODownloadMode` | REG_DWORD | `0` | "Download Mode" HTTP Only (`0`) disables peer-to-peer caching while Delivery Optimization still downloads over HTTP from the original source or Microsoft Connected Cache. Default is LAN peering (`1`). Simple (`99`) also disables peering but turns off Delivery Optimization cloud services; Bypass (`100`) is deprecated on Windows 11. | No LAN peer sharing, so multi-PC networks use more internet bandwidth. Delivery Optimization still downloads updates. | Delete the value (default `1`) or set `1`. |
 | `feather-background-apps` | Edge background mode | SOFTWARE | `Policies\Microsoft\Edge` | `BackgroundModeEnabled` | REG_DWORD | `0` | "Continue running background apps after Microsoft Edge closes": disabled. Edge processes do not stay alive after the last window closes. Edge 77+. | Background extensions and web apps stop; Edge cold start is slower. | Delete the value (default off, user-settable) or set `1`. |
 | `feather-background-apps` | Edge startup boost | SOFTWARE | `Policies\Microsoft\Edge` | `StartupBoostEnabled` | REG_DWORD | `0` | "Enable startup boost": disabled. Edge does not start processes at sign-in or restart in the background after the last window closes. Edge 88+. | Slower first Edge launch. | Delete the value or set `1`. |

@@ -63,7 +63,7 @@ public static class PolicyCatalog
                 values.Add(new(PolicyHive.System, @"{ControlSet}\Services\MapsBroker", "Start", 4));
                 break;
             case "xbox":
-                foreach (var service in new[] { "XblAuthManager", "XblGameSave", "XboxNetApiSvc", "XboxGipSvc" })
+                foreach (var service in new[] { "XblAuthManager", "XblGameSave", "XboxNetApiSvc" })
                     values.Add(new(PolicyHive.System, $@"{{ControlSet}}\Services\{service}", "Start", 4));
                 Machine(@"Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0);
                 User(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0);

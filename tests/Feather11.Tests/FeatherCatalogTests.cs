@@ -151,6 +151,12 @@ public sealed class FeatherCatalogTests
             FeatherCatalog.ProtectedServices.OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .Select(name => name.ToLowerInvariant()),
             services.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).Select(name => name.ToLowerInvariant()));
+        var fragments = document.RootElement.GetProperty("protectedRegistryFragments").EnumerateArray()
+            .Select(item => item.GetString()!).ToArray();
+        Assert.Equal(
+            FeatherCatalog.ProtectedRegistryFragments.OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .Select(name => name.ToLowerInvariant()),
+            fragments.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).Select(name => name.ToLowerInvariant()));
     }
 
     private static IEnumerable<PolicyValue> AllPolicies() =>

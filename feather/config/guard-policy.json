@@ -72,13 +72,17 @@
     "WpnUserService"
   ],
   "protectedRegistryFragments": [
-    "Microsoft\\Windows Defender",
     "Policies\\Microsoft\\Windows Defender",
-    "Microsoft\\Windows\\WindowsUpdate",
+    "Microsoft\\Windows Defender",
     "Policies\\Microsoft\\Windows\\WindowsUpdate",
+    "Microsoft\\Windows\\WindowsUpdate",
     "Microsoft\\Windows NT\\CurrentVersion\\Winlogon",
+    "Microsoft\\Windows NT\\CurrentVersion\\SoftwareProtectionPlatform",
     "Microsoft\\Windows NT\\CurrentVersion\\SPP",
     "Microsoft\\Windows NT\\CurrentVersion\\SL",
+    "Microsoft\\Windows\\CurrentVersion\\Licensing",
+    "Microsoft\\Windows\\CurrentVersion\\Component Based Servicing",
+    "Microsoft\\Windows\\CurrentVersion\\WindowsUpdate",
     "Policies\\Microsoft\\Windows\\Installer"
   ]
 }
