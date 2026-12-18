@@ -65,6 +65,7 @@ local disk.
 | `.github/workflows/build.yml` | Resolves Microsoft's current Windows 11 ISO, builds a Feather ISO, verifies it, measures the applied footprint and uploads small reports |
 | `.github/workflows/test.yml` | .NET tests, Rust tests, PowerShell validation, DISM servicing smoke test, workflow YAML syntax |
 | `.github/workflows/benchmark.yml` | Re-measures a kept ISO artifact offline |
+| `.github/workflows/audit.yml` | Audits Microsoft's current source media without building (baseline measurements) |
 | `.github/workflows/cleanup.yml` | Prunes old Actions artifacts |
 | `.github/workflows/release.yml` | Publishes reports/checksums and, only if you opt in, the ISO |
 | `.github/workflows/upstream-ci.yml` | The preserved upstream .NET test/package pipeline |

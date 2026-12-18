@@ -213,6 +213,8 @@ try {
         }
         $files = @($entries | Where-Object { -not $_.PSIsContainer })
         $directories = @($entries | Where-Object { $_.PSIsContainer })
+        $logicalBytes = [long]0
+        if ($files.Count -gt 0) { $logicalBytes = [long](($files | Measure-Object -Property Length -Sum).Sum) }
         $report.installed = [ordered]@{
             volume = $volumeName
             usedBefore = $beforeUsed
@@ -220,7 +222,7 @@ try {
             freeBefore = [long]$beforeDrive.Free
             freeAfter = [long]$afterDrive.Free
             appliedBytesByVolumeDelta = $delta
-            logicalFileBytes = [long](($files | Measure-Object -Property Length -Sum).Sum)
+            logicalFileBytes = $logicalBytes
             files = $files.Count
             directories = $directories.Count
             enumerationError = $enumerationError
