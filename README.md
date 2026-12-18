@@ -13,6 +13,8 @@ a bootable ISO on ephemeral Windows runners.
 > that a GitHub-hosted runner cannot take (idle RAM, idle CPU, boot time,
 > interactive application tests) are reported as **NOT TESTED** until someone
 > runs the documented VM procedure. No number in this project is invented.
+> Measured results and explicit not-met items are in
+> [`feather/docs/ACCEPTANCE.md`](feather/docs/ACCEPTANCE.md).
 
 ## What Feather11 changes
 

@@ -144,8 +144,12 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
+          mapfile -t files < <(find assets -type f | sort)
+          [ "${#files[@]}" -gt 0 ] || { echo "No release assets were produced."; exit 1; }
+          printf 'Assets:\n%s\n' "${files[*]}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" assets/* --clobber
+            gh release upload "$TAG" "${files[@]}" --clobber
+            gh release edit "$TAG" --notes-file notes.md
           else
-            gh release create "$TAG" --title "Feather11 $TAG" --notes-file notes.md assets/*
+            gh release create "$TAG" --title "Feather11 $TAG" --notes-file notes.md "${files[@]}"
           fi
