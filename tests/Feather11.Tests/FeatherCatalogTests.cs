@@ -140,6 +140,19 @@ public sealed class FeatherCatalogTests
         Assert.DoesNotContain("Windows Defender", string.Join(";", policies.Select(policy => policy.Key)), StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void Recipes_keep_the_documented_profile_decisions()
+    {
+        var balanced = BuildRecipe.Read(Path.Combine(RepositoryRoot(), "feather", "recipes", "feather11-balanced.json"));
+        var lowRam = BuildRecipe.Read(Path.Combine(RepositoryRoot(), "feather", "recipes", "feather11-low-ram.json"));
+        Assert.False(balanced.OmitNetFx3SetupPayload);
+        Assert.True(lowRam.OmitNetFx3SetupPayload);
+        Assert.DoesNotContain("feather-deny-background-apps", balanced.SelectedOptions);
+        Assert.Contains("feather-deny-background-apps", lowRam.SelectedOptions);
+        Assert.DoesNotContain("media", lowRam.SelectedOptions);
+        Assert.DoesNotContain("feather-lowram-services", balanced.SelectedOptions);
+    }
+
     [Theory]
     [InlineData("utf16-bom")]
     [InlineData("utf8-bom")]
