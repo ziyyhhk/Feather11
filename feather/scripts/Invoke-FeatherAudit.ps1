@@ -274,11 +274,13 @@ try {
         if ($null -eq $servicesOutput) { throw "Could not enumerate $servicesKey." }
         $starts = @{}
         $currentService = $null
+        # reg.exe prints keys under HKEY_LOCAL_MACHINE without the HKLM abbreviation.
+        $servicesRelativeKey = $servicesKey.Substring($servicesKey.IndexOf('\') + 1)
         foreach ($line in $servicesOutput) {
             if ($line -match '^HKEY_LOCAL_MACHINE\\(.+)$') {
                 $full = $matches[1]
-                if ($full.StartsWith($servicesKey + '\', [StringComparison]::OrdinalIgnoreCase)) {
-                    $relative = $full.Substring($servicesKey.Length + 1)
+                if ($full.StartsWith($servicesRelativeKey + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                    $relative = $full.Substring($servicesRelativeKey.Length + 1)
                     $currentService = if ($relative.Contains("\")) { $null } else { $relative }
                 } else { $currentService = $null }
             } elseif ($line -match '^\s+Start\s+REG_DWORD\s+0x([0-9A-Fa-f]+)') {
@@ -338,13 +340,14 @@ try {
         $report.startup = [ordered]@{ runEntries = $runEntries; startupFolderEntries = $folderEntries }
 
         $tasksRoot = Join-Path $apply 'Windows\System32\Tasks'
-        $tasks = @(Get-ChildItem -LiteralPath $tasksRoot -Recurse -File -ErrorAction SilentlyContinue)
+        $taskErrors = @()
+        $tasks = @(Get-ChildItem -LiteralPath $tasksRoot -Recurse -File -Force -ErrorAction SilentlyContinue -ErrorVariable +taskErrors)
         $disabled = 0
         foreach ($task in $tasks) {
             $xml = [System.IO.File]::ReadAllText($task.FullName)
             if ($xml -match '<Enabled>\s*false\s*</Enabled>') { $disabled++ }
         }
-        $report.scheduledTasks = [ordered]@{ rootExists = (Test-Path -LiteralPath $tasksRoot); total = $tasks.Count; disabledTotal = $disabled; note = 'Counts every task file containing any <Enabled>false</Enabled>, including tasks Windows already ships disabled.' }
+        $report.scheduledTasks = [ordered]@{ rootExists = (Test-Path -LiteralPath $tasksRoot); total = $tasks.Count; disabledTotal = $disabled; inaccessible = $taskErrors.Count; note = 'Counts every task file containing any <Enabled>false</Enabled>, including tasks Windows already ships disabled.' }
     }
 } catch {
     $failure = $_
