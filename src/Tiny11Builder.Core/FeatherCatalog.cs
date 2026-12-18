@@ -190,8 +190,8 @@ public static class FeatherCatalog
         XDocument document;
         using (var stream = new MemoryStream(bytes))
             document = XDocument.Load(stream, LoadOptions.PreserveWhitespace);
-        var settings = document.Root?.Elements().FirstOrDefault(element => element.Name.LocalName == "Settings");
-        var enabled = settings?.Elements().FirstOrDefault(element => element.Name.LocalName == "Enabled");
+        var settingsElement = document.Root?.Elements().FirstOrDefault(element => element.Name.LocalName == "Settings");
+        var enabled = settingsElement?.Elements().FirstOrDefault(element => element.Name.LocalName == "Enabled");
         if (enabled is null)
         {
             log($"Feather task has no Settings/Enabled element; left unchanged: {path}");
