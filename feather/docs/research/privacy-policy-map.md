@@ -42,7 +42,7 @@ Defender or the protected services. Upstream `privacy` writes
 | `feather-telemetry-off` | Application Telemetry | SOFTWARE | `Policies\Microsoft\Windows\AppCompat` | `AITEnable` | REG_DWORD | `0` | "Turn off Application Telemetry": stops collection of anonymous usage data for Windows components by apps. Also off when the Customer Experience Improvement Program is off. | App-compat/usage diagnostics are lost. No end-user feature is removed. | Delete the value (default on) or set `1`. |
 | `feather-telemetry-off` | Inventory Collector | SOFTWARE | `Policies\Microsoft\Windows\AppCompat` | `DisableInventory` | REG_DWORD | `1` | "Turn off Inventory Collector": stops inventorying apps, files, devices and drivers for Microsoft compatibility analysis; also disables PCA installation-data collection. | Program Compatibility Assistant receives less data. No user feature is removed. | Delete the value (default on) or set `0`. |
 | `feather-telemetry-off` | Connected User Experiences and Telemetry service | SYSTEM | `ControlSet001\Services\DiagTrack` | `Start` | REG_DWORD | `4` | DiagTrack is Automatic by default and manages event-driven collection and transmission of diagnostic and usage data. Microsoft's Windows IoT Enterprise service guidance marks it "OK to disable". | Stops all diagnostic upload, including Required data: Feedback Hub, diagnostic troubleshooting and Windows Update for Business reports lose their data, and some enterprise agents that expect the service log errors. Windows Update, Defender and notifications keep working. | Set `Start` to `2` (Automatic, the documented default). Do not delete `Start`. |
-| `feather-telemetry-off` | Device Management WAP Push message Routing service | SYSTEM | `ControlSet001\Services\dmwappushservice` | `Start` | REG_DWORD | `4` | `dmwappushservice` is Manual by default and routes wireless application push messages. Microsoft's IoT Enterprise guidance lists it with "no guidance" on disabling. | MDM/Intune enrollment and device sync can fail (Microsoft's Intune troubleshooting notes the service is required). Consumer PCs without MDM are unaffected. | Set `Start` to `3` (Manual, the documented default). |
+| `feather-legacy-services` | Device Management WAP Push message Routing service | SYSTEM | `ControlSet001\Services\dmwappushservice` | `Start` | REG_DWORD | `4` | `dmwappushservice` is Manual by default and routes wireless application push messages. Microsoft's IoT Enterprise guidance lists it with "no guidance" on disabling. | MDM/Intune enrollment and device sync can fail (Microsoft's Intune troubleshooting notes the service is required). Consumer PCs without MDM are unaffected. | Set `Start` to `3` (Manual, the documented default). |
 
 Notes:
 
@@ -74,7 +74,8 @@ Optimization peering, Edge background mode/startup boost and message sync.
 ## feather-activity-history
 
 Purpose: stop activity-history publication/upload and cross-device clipboard
-sync. All four values live under the same OS Policies key.
+sync. Four machine values live under the OS Policies key and two more are written
+to the default-user hive.
 
 | Option | Setting | Hive | Registry path | Value name | Type | Value | What Microsoft documents it does | Risk/tradeoff | How to restore |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

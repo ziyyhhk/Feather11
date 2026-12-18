@@ -74,10 +74,12 @@ $metrics = @(
     'scheduledTasks.disabled'
 )
 
+$baselinePolicies = Get-PathValue $baselineReport 'policies'
+$candidatePolicies = Get-PathValue $candidateReport 'policies'
 $policyNames = @()
-if ($baselineReport.policies) { $policyNames += $baselineReport.policies.PSObject.Properties.Name }
-if ($candidateReport.policies) {
-    foreach ($name in $candidateReport.policies.PSObject.Properties.Name) {
+if ($baselinePolicies) { $policyNames += $baselinePolicies.PSObject.Properties.Name }
+if ($candidatePolicies) {
+    foreach ($name in $candidatePolicies.PSObject.Properties.Name) {
         if ($policyNames -notcontains $name) { $policyNames += $name }
     }
 }

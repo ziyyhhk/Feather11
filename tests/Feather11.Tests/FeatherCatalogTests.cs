@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using Tiny11Builder.Core;
 using Xunit;
 
@@ -65,6 +66,27 @@ public sealed class FeatherCatalogTests
     }
 
     [Fact]
+    public void Upstream_and_feather_service_writes_never_target_protected_services()
+    {
+        foreach (var option in CleanupCatalog.Options)
+        foreach (var policy in PolicyCatalog.ForOption(option.Id).Concat(FeatherCatalog.PoliciesForOption(option.Id)))
+        {
+            var marker = @"\Services\";
+            var index = policy.Key.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (index < 0) continue;
+            var service = policy.Key[(index + marker.Length)..].Split('\\')[0];
+            Assert.DoesNotContain(service, FeatherCatalog.ProtectedServices, StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void Every_task_target_belongs_to_a_real_option()
+    {
+        var ids = FeatherCatalog.Options.Select(option => option.Id).ToArray();
+        Assert.All(FeatherCatalog.TaskTargets, task => Assert.Contains(task.OptionId, ids));
+    }
+
+    [Fact]
     public void Task_allowlist_excludes_protected_task_folders()
     {
         foreach (var task in FeatherCatalog.TaskTargets)
@@ -110,27 +132,43 @@ public sealed class FeatherCatalogTests
         Assert.Contains("cleanup", recipe.SelectedOptions);
         Assert.DoesNotContain(recipe.SelectedOptions, ForbiddenOptions.Contains);
         Assert.DoesNotContain("device-encryption", recipe.SelectedOptions);
+        Assert.Contains("WinDefend", FeatherCatalog.ProtectedServices);
+        Assert.Contains("wuauserv", FeatherCatalog.ProtectedServices);
+        var policies = FeatherCatalog.PoliciesFor(recipe.SelectedOptions);
+        Assert.DoesNotContain(policies, policy => policy.Key.Contains("WinDefend", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(policies, policy => policy.Key.Contains(@"\Services\wuauserv", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain("Windows Defender", string.Join(";", policies.Select(policy => policy.Key)), StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void Task_disabling_is_reversible_and_preserves_utf16_encoding()
+    [Theory]
+    [InlineData("utf16-bom")]
+    [InlineData("utf8-bom")]
+    [InlineData("utf16-nobom")]
+    public void Task_disabling_is_reversible_and_preserves_encoding(string encodingName)
     {
         var mount = Path.Combine(Path.GetTempPath(), "feather-test-" + Guid.NewGuid().ToString("N"));
         var task = Path.Combine(mount, @"Windows\System32\Tasks\Microsoft\Windows\Autochk\Proxy");
         Directory.CreateDirectory(Path.GetDirectoryName(task)!);
-        const string xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n" +
-            "<Task version=\"1.3\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n" +
+        const string body = "\r\n<Task version=\"1.3\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n" +
             "  <Settings>\r\n    <Enabled>true</Enabled>\r\n  </Settings>\r\n</Task>";
-        File.WriteAllText(task, xml, new UnicodeEncoding(false, true));
+        var declared = encodingName switch { "utf8-bom" => "UTF-8", "utf16-nobom" => "UTF-16LE", _ => "UTF-16" };
+        var xml = "<?xml version=\"1.0\" encoding=\"" + declared + "\"?>" + body;
+        var encoding = encodingName switch
+        {
+            "utf16-bom" => new UnicodeEncoding(false, true),
+            "utf8-bom" => new UTF8Encoding(true),
+            "utf16-nobom" => new UnicodeEncoding(false, false),
+            _ => throw new ArgumentOutOfRangeException(nameof(encodingName))
+        };
+        File.WriteAllText(task, xml, encoding);
         try
         {
             var log = new List<string>();
             FeatherCatalog.ApplyTasks(mount, ["feather-tasks"], log.Add);
-            var bytes = File.ReadAllBytes(task);
-            Assert.Equal(0xFF, bytes[0]);
-            Assert.Equal(0xFE, bytes[1]);
-            var text = new UnicodeEncoding(false, false).GetString(bytes, 2, bytes.Length - 2);
-            Assert.Contains("<Enabled>false</Enabled>", text);
+            var document = XDocument.Load(task);
+            var enabled = document.Root?.Elements().First(element => element.Name.LocalName == "Settings")
+                .Elements().First(element => element.Name.LocalName == "Enabled");
+            Assert.Equal("false", enabled?.Value);
             Assert.Contains(log, line => line.Contains("disabled", StringComparison.OrdinalIgnoreCase));
         }
         finally

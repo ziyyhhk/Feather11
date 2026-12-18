@@ -1,3 +1,9 @@
 using Feather11.Cli;
 
-return await FeatherCli.RunAsync(args, CancellationToken.None);
+using var cancellation = new CancellationTokenSource();
+Console.CancelKeyPress += (_, eventArgs) =>
+{
+    eventArgs.Cancel = true;
+    cancellation.Cancel();
+};
+return await FeatherCli.RunAsync(args, cancellation.Token);

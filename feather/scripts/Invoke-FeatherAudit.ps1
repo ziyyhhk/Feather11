@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Measures a built Feather11 ISO without booting it.
@@ -319,7 +319,7 @@ try {
             $xml = [System.IO.File]::ReadAllText($task.FullName)
             if ($xml -match '<Enabled>\s*false\s*</Enabled>') { $disabled++ }
         }
-        $report.scheduledTasks = [ordered]@{ total = $tasks.Count; disabled = $disabled }
+        $report.scheduledTasks = [ordered]@{ total = $tasks.Count; disabledTotal = $disabled; note = 'Counts every task file containing any <Enabled>false</Enabled>, including tasks Windows already ships disabled.' }
     }
 } catch {
     $failure = $_

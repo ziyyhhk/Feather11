@@ -14,11 +14,12 @@ a booted VM (`VM-TESTING.md`). CI measures only what can be measured offline
 | Option | Balanced | Low-RAM | What it does |
 | --- | --- | --- | --- |
 | `feather-telemetry-off` | yes | yes | `AllowTelemetry=0`, feedback prompts off, Error Reporting off, AppCompat inventory/AIT/UAR off, `DiagTrack` and `dmwappushservice` disabled |
-| `feather-background-apps` | yes | yes | `LetAppsRunInBackground=2`, `GlobalUserDisabled=1`, Delivery Optimization peering off (`DODownloadMode=0`), Edge background mode and startup boost off |
+| `feather-background-apps` | yes | yes | Delivery Optimization peering off (`DODownloadMode=0`), Edge background mode and startup boost off, message sync off |
+| `feather-deny-background-apps` | no | yes | `LetAppsRunInBackground=2`, `GlobalUserDisabled=1` (Microsoft documents possible Search side effects) |
 | `feather-activity-history` | yes | yes | Activity feed publish/upload off, cross-device clipboard off, message sync off |
 | `feather-shell-responsiveness` | yes | yes | `StartupDelayInMSec=0`, `MenuShowDelay=200` |
 | `feather-tasks` | yes | yes | Disables CEIP, compatibility, error-reporting and autochk-proxy tasks in place |
-| `feather-legacy-services` | no | yes | Retail demo, remote registry, media sharing, fax and maps broker disabled |
+| `feather-legacy-services` | no | yes | Retail demo, remote registry, media sharing, fax and WAP push disabled |
 | `feather-lowram-services` | no | yes | Search indexing (`WSearch`) and `SysMain` disabled |
 | `feather-lowram-tasks` | no | yes | Feedback and disk-diagnostic tasks disabled |
 
@@ -58,8 +59,8 @@ supported component cleanup.
   a measurement.
 - Superseded components are cleaned with `/StartComponentCleanup` **without**
   `/ResetBase`, so installed updates can still be uninstalled.
-- The optional `.NET 3.5` setup payload is omitted from the ISO. .NET 3.5 can
-  still be enabled from matching media during a build if requested.
+- The Low-RAM recipe omits the optional `.NET 3.5` setup payload from the ISO;
+  Balanced keeps it so .NET 3.5 can be enabled later from the same media.
 - No WinSxS folder is deleted by hand and no language, font, driver or
   recovery payload is removed by the shipped recipes.
 

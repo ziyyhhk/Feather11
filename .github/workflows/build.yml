@@ -1,4 +1,4 @@
-name: Feather11 Build
+﻿name: Feather11 Build
 
 on:
   workflow_dispatch:
@@ -25,8 +25,6 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   FEATHER_ROOT: D:\feather
   FEATHER_RECIPE: ${{ inputs.recipe || 'feather11-balanced' }}
-  SOURCE_ISO_URL: ${{ secrets.SOURCE_ISO_URL }}
-  SOURCE_ISO_SHA256: ${{ secrets.SOURCE_ISO_SHA256 }}
 
 jobs:
   build:
@@ -53,6 +51,9 @@ jobs:
       - name: Acquire Microsoft Windows source image
         shell: pwsh
         timeout-minutes: 45
+        env:
+          SOURCE_ISO_URL: ${{ secrets.SOURCE_ISO_URL }}
+          SOURCE_ISO_SHA256: ${{ secrets.SOURCE_ISO_SHA256 }}
         run: |
           $ErrorActionPreference = 'Stop'
           $sourceDir = Join-Path $env:FEATHER_ROOT 'source'
@@ -169,7 +170,7 @@ jobs:
             $lines += "- Installed footprint (pre-first-boot, volume delta): $([math]::Round($benchmark.installed.appliedBytesByVolumeDelta / 1GB, 2)) GiB"
             $lines += "- Services: $($benchmark.services.total) total, $($benchmark.services.automatic) automatic, $($benchmark.services.disabled) disabled"
             $lines += "- Provisioned apps: $($benchmark.packages.provisionedApps); packages: $($benchmark.packages.total); drivers: $($benchmark.packages.drivers)"
-            $lines += "- Disabled scheduled tasks: $($benchmark.scheduledTasks.disabled) / $($benchmark.scheduledTasks.total)"
+            $lines += "- Disabled task files (any source): $($benchmark.scheduledTasks.disabledTotal) / $($benchmark.scheduledTasks.total)"
           } else { $lines += '- Installed footprint: NOT TESTED (audit failed or skipped)' }
           $lines += '- Idle RAM / idle CPU / boot time: NOT TESTED on the hosted runner; see feather/docs/VM-TESTING.md'
           $lines | Set-Content "$out\build-summary.md" -Encoding UTF8

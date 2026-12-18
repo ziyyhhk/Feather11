@@ -1,5 +1,11 @@
 # Service and task risk matrix
 
+> **Research snapshot.** The final implemented policy set lives in
+> `src/Tiny11Builder.Core/FeatherCatalog.cs` and is summarized in
+> `feather/docs/OPTIMIZATIONS.md`. Where this document differs (for example
+> task ownership or option names), the code and the optimizer document are
+> authoritative.
+
 Research input for the Feather11 recipes and guard. This document evaluates
 every service and scheduled task that Feather11 is considering disabling. It
 does not change any recipe.

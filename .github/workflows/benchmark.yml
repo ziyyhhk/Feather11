@@ -61,7 +61,12 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download ${{ inputs.run_id }} --name ${{ inputs.artifact_name }} --dir D:\feather\iso
+          RUN_ID: ${{ inputs.run_id }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+        run: |
+          if ($env:RUN_ID -notmatch '^[0-9]+$') { throw 'run_id must be numeric.' }
+          if ($env:ARTIFACT_NAME -notmatch '^[A-Za-z0-9._-]+$') { throw 'artifact_name contains unsupported characters.' }
+          gh run download $env:RUN_ID --name $env:ARTIFACT_NAME --dir D:\feather\iso
 
       - name: Locate the ISO
         shell: pwsh
@@ -74,10 +79,13 @@ jobs:
       - name: Measure installed footprint and offline configuration
         shell: pwsh
         timeout-minutes: 60
+        env:
+          IMAGE_INDEX: ${{ inputs.image_index }}
         run: |
+          if ($env:IMAGE_INDEX -notmatch '^[0-9]+$') { throw 'image_index must be numeric.' }
           .\feather\scripts\Invoke-FeatherAudit.ps1 `
             -IsoPath $env:FEATHER_ISO `
-            -Index ${{ inputs.image_index }} `
+            -Index $env:IMAGE_INDEX `
             -OutputPath D:\feather\out\benchmark.json `
             -ScratchRoot D:\feather\audit
 

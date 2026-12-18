@@ -7,6 +7,11 @@ internal sealed class UsageException(string message) : Exception(message);
 
 internal sealed class CommandOptions
 {
+    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "resolve-only", "json", "turbo", "keep-working", "auto-source"
+    };
+
     private readonly Dictionary<string, string?> values = new(StringComparer.OrdinalIgnoreCase);
 
     public static CommandOptions Parse(string[] args)
@@ -17,11 +22,25 @@ internal sealed class CommandOptions
             var argument = args[index];
             if (!argument.StartsWith("--", StringComparison.Ordinal))
                 throw new UsageException($"Unexpected argument: {argument}");
-            var key = argument[2..];
-            if (key.Length == 0) throw new UsageException("Empty option name.");
-            string? value = null;
-            if (index + 1 < args.Length && !args[index + 1].StartsWith("--", StringComparison.Ordinal))
-                value = args[++index];
+            var raw = argument[2..];
+            if (raw.Length == 0) throw new UsageException("Empty option name.");
+            string key;
+            string? value;
+            var equals = raw.IndexOf('=');
+            if (equals > 0)
+            {
+                key = raw[..equals];
+                value = raw[(equals + 1)..];
+            }
+            else
+            {
+                key = raw;
+                value = null;
+                if (index + 1 < args.Length && !args[index + 1].StartsWith("--", StringComparison.Ordinal))
+                    value = args[++index];
+                else if (!Flags.Contains(key))
+                    throw new UsageException($"--{key} requires a value.");
+            }
             options.values[key] = value;
         }
         return options;
@@ -36,8 +55,8 @@ internal sealed class CommandOptions
 
     public int? GetInt(string name)
     {
-        var text = Get(name);
-        if (text is null) return null;
+        if (!values.TryGetValue(name, out var text)) return null;
+        if (text is null) throw new UsageException($"--{name} requires an integer value.");
         return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
             ? value
             : throw new UsageException($"--{name} must be an integer.");

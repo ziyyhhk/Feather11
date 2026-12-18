@@ -1,7 +1,7 @@
 # Feather11 option specification
 
 This file is the contract shared by the Feather11 recipes, the C# policy
-catalog, the PowerShell validation scripts and the Rust guard. Option IDs are
+catalog and the PowerShell validation scripts. Option IDs are
 consumed by the upstream `BuildRecipe.SelectedOptions` field, so they must be
 stable, lower-case and unique.
 
@@ -9,13 +9,13 @@ stable, lower-case and unique.
 
 | Option ID | Profiles | Purpose | Owner |
 | --- | --- | --- | --- |
-| `feather-telemetry-off` | Balanced, Low-RAM | Reduce optional diagnostics: telemetry policy, feedback notifications, Error Reporting, Application Compatibility inventory, `DiagTrack`, `dmwappushservice`. Required security and update diagnostics are not blocked. | Privacy Engineer |
+| `feather-telemetry-off` | Balanced, Low-RAM | Reduce optional diagnostics: telemetry policy, feedback notifications, Error Reporting, Application Compatibility inventory and `DiagTrack`. Required security and update diagnostics are not blocked. | Privacy Engineer |
 | `feather-background-apps` | Balanced, Low-RAM | Turn off Delivery Optimization peering, Edge background mode / startup boost, and message sync. | CPU Engineer |
 | `feather-deny-background-apps` | Low-RAM only | Force-deny background execution to packaged apps and turn off the user background-apps setting. Microsoft documents that Search and some apps may not behave as expected, so it is not in Balanced. | RAM Engineer |
 | `feather-activity-history` | Balanced, Low-RAM | Stop activity-history publication/upload and cross-device clipboard sync. | Privacy Engineer |
 | `feather-shell-responsiveness` | Balanced, Low-RAM | Remove artificial shell delays (startup delay, menu delay) and Store suggestions in Open-with / new-app alerts. | UI Responsiveness Engineer |
 | `feather-tasks` | Balanced, Low-RAM | Disable a reviewed allowlist of telemetry, CEIP and error-reporting scheduled tasks by editing their XML `Enabled` value. Files are kept so the change is reversible. | Scheduled Tasks Engineer |
-| `feather-legacy-services` | Low-RAM | Disable legacy optional services that have no consumer on a Feather11 install (retail demo, remote registry, media sharing, fax, maps broker when Maps is removed). | Service Engineer |
+| `feather-legacy-services` | Low-RAM | Disable legacy optional services that have no consumer on a Feather11 install (retail demo, remote registry, media sharing, fax, WAP push). | Service Engineer |
 | `feather-lowram-services` | Low-RAM only | Disable Search indexing and SysMain. Start-menu search and prefetching degrade; documented and reversible. | RAM Engineer |
 | `feather-lowram-tasks` | Low-RAM only | Disable feedback, disk-diagnostic and CEIP tasks in addition to `feather-tasks`. | Scheduled Tasks Engineer |
 
@@ -33,8 +33,8 @@ stable, lower-case and unique.
 
 ## Never permitted in shipped Feather11 recipes
 
-These are rejected by `feather-guard validate-recipe` for the Balanced and
-Low-RAM profiles:
+These are rejected by the Feather tests and the PowerShell validator for the
+Balanced and Low-RAM profiles:
 
 - `Flavor: Core` or `CoreAcknowledged: true`
 - `remove-wow64`, `remove-desktop-netfx`, `remove-ime-files`,

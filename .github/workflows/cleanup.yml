@@ -25,10 +25,13 @@ jobs:
           KEEP: ${{ inputs.keep || '3' }}
         run: |
           set -euo pipefail
+          if ! [[ "$KEEP" =~ ^[0-9]+$ ]]; then echo "keep must be a non-negative integer"; exit 1; fi
+          KEEP=$((10#$KEEP))
+          if [ "$KEEP" -lt 1 ]; then KEEP=1; fi
           gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" \
-            --jq '.artifacts[] | [.id, .created_at, .name] | @tsv' > artifacts.tsv
+            --jq '.artifacts[] | select(.name | startswith("Feather11-")) | [.id, .created_at, .name] | @tsv' > artifacts.tsv
           total=$(wc -l < artifacts.tsv)
-          echo "Found $total artifacts; keeping $KEEP."
+          echo "Found $total Feather11 artifacts; keeping $KEEP."
           if [ "$total" -le "$KEEP" ]; then exit 0; fi
           sort -t$'\t' -k2,2r artifacts.tsv | tail -n +$((KEEP + 1)) | while IFS=$'\t' read -r id created name; do
             echo "Deleting artifact $id ($name, $created)"

@@ -73,7 +73,7 @@ public static class CleanupCatalog
         NativePayloadOptions.Option("remove-print-drivers", "Printer and scanner driver payloads", "Remove matching printer/scanner driver-store folders. Storage, USB, display and network drivers are not selected."),
         NativePayloadOptions.Option("remove-extra-media", "Wallpapers, sounds and help", "Remove bundled wallpapers, system sounds, help files and optional cursor artwork."),
         .. FeatherCatalog.Options.Select(option =>
-            new CleanupOption(option.Id, option.Title, option.Description, "Feather11", OptionKind.Policy, false, false, []) { CustomOnly = true })
+            new CleanupOption(option.Id, option.Title, option.Description, "Feather11", OptionKind.Policy, false, false, []))
     ];
 
     private static CleanupOption App(string id, string title, string description, bool balanced, bool minimal, params string[] targets)
@@ -88,7 +88,7 @@ public static class CleanupCatalog
         {
             CleanupPreset.Balanced => o.Balanced,
             CleanupPreset.Minimal => o.Minimal,
-            CleanupPreset.Original => o.Kind == OptionKind.App || o.Id is not ("language-extras" or "legacy-capabilities"),
+            CleanupPreset.Original => o.Kind == OptionKind.App || o.Id is not ("language-extras" or "legacy-capabilities") && !FeatherCatalog.IsFeatherOption(o.Id),
             _ => false
         })
         .Select(o => o.Id).ToArray();

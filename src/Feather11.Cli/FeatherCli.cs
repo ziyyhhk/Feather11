@@ -56,7 +56,7 @@ internal static class FeatherCli
             : await ResolveMediaAsync(options.Get("arch") ?? "x64", token);
         Console.WriteLine(JsonSerializer.Serialize(new
         {
-            media.Description, media.Language, media.Architecture, Url = media.Url.AbsoluteUri, media.Sha256, media.FileName
+            media.Description, media.Language, media.Architecture, SourceHost = media.Url.Host, media.Sha256, media.FileName
         }, JsonDefaults.Options));
         if (options.Has("resolve-only")) return 0;
         var result = await DownloadMediaAsync(media, options.Get("directory") ?? Path.GetFullPath("."), token);
@@ -83,16 +83,18 @@ internal static class FeatherCli
     private static async Task<int> BuildAsync(CommandOptions options, CancellationToken token)
     {
         var recipe = ApplyOverrides(BuildRecipe.Read(options.Require("recipe")), options);
+        if (string.IsNullOrEmpty(recipe.WorkspacePath)) throw new UsageException("--workspace is required.");
+        if (string.IsNullOrEmpty(recipe.OutputPath)) throw new UsageException("--output is required.");
         if (options.Has("auto-source") && string.IsNullOrEmpty(recipe.SourcePath))
         {
+            var workspace = Path.GetFullPath(recipe.WorkspacePath);
+            var parent = Path.GetDirectoryName(workspace.TrimEnd(Path.DirectorySeparatorChar)) ?? workspace;
             var media = await ResolveMediaAsync(options.Get("arch") ?? "x64", token);
-            var download = await DownloadMediaAsync(media, options.Get("source-directory") ?? Path.Combine(Path.GetTempPath(), "feather-source"), token);
+            var download = await DownloadMediaAsync(media, options.Get("source-directory") ?? Path.Combine(parent, "source"), token);
             recipe = recipe with { SourcePath = download.Path };
         }
         if (string.IsNullOrEmpty(recipe.SourcePath))
             throw new UsageException("--source (or a SourcePath in the recipe) is required; --auto-source downloads Microsoft's current ISO.");
-        if (string.IsNullOrEmpty(recipe.WorkspacePath)) throw new UsageException("--workspace is required.");
-        if (string.IsNullOrEmpty(recipe.OutputPath)) throw new UsageException("--output is required.");
         recipe = recipe with
         {
             DismPath = string.IsNullOrEmpty(recipe.DismPath) ? ToolLocator.FindDism(Console.WriteLine) : recipe.DismPath,
@@ -173,8 +175,17 @@ internal static class FeatherCli
         Directory.CreateDirectory(directory);
         using var client = OfficialImageDownloader.CreateClient();
         return await new OfficialImageDownloader(client).DownloadAsync(media.Url.AbsoluteUri,
-            Path.Combine(directory, media.FileName), media.Sha256, new ConsoleDownloadProgress(), token,
+            Path.Combine(directory, SafeFileName(media.FileName)), media.Sha256, new ConsoleDownloadProgress(), token,
             new ConsoleTextProgress());
+    }
+
+    private static string SafeFileName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." ||
+            Path.GetFileName(name) != name || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            name.EndsWith('.') || name.EndsWith(' '))
+            throw new UsageException($"Unsafe ISO filename: {name}");
+        return name;
     }
 
     private static async Task<string> EnsureOscdimgAsync(CommandOptions options, CancellationToken token)

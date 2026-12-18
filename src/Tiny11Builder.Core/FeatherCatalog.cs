@@ -61,14 +61,15 @@ public static class FeatherCatalog
             "Disk diagnostic telemetry")
     ];
 
-    /// <summary>Services Feather11 must never disable: security, servicing, recovery, networking, audio, input, notifications and core boot.</summary>
+    /// <summary>Services Feather11 must never disable: security, servicing, recovery, networking, audio, input, notifications and core boot. This is a minimum guard, not an exhaustive definition of protected.</summary>
     public static IReadOnlySet<string> ProtectedServices { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "WinDefend", "WdFilter", "WdNisSvc", "SecurityHealthService", "Sense",
         "wuauserv", "UsoSvc", "WaaSMedicSvc", "BITS", "TrustedInstaller", "msiserver", "sppsvc",
-        "WinREAgent", "VSS", "SystemRestore",
-        "RpcSs", "DcomLaunch", "BrokerInfrastructure", "SystemEventsBroker", "gpsvc", "ProfSvc",
-        "UserManager", "Power", "PlugPlay", "CoreMessagingRegistrar", "Themes",
+        "WinREAgent", "VSS",
+        "RpcSs", "RpcEptMapper", "DcomLaunch", "BrokerInfrastructure", "SystemEventsBroker",
+        "gpsvc", "ProfSvc", "UserManager", "Power", "PlugPlay", "CoreMessagingRegistrar", "Themes",
+        "CryptSvc", "Schedule", "LSM", "SamSs", "StateRepository", "AppXSvc", "ClipSVC", "Winmgmt",
         "Dhcp", "Dnscache", "NlaSvc", "netprofm", "Wcmsvc", "Nsi",
         "Audiosrv", "AudioEndpointBuilder", "TabletInputService", "camsvc",
         "WpnService", "WpnUserService", "EventLog", "mpssvc", "BFE"
@@ -121,7 +122,6 @@ public static class FeatherCatalog
                 Machine(@"Policies\Microsoft\Windows\AppCompat", "DisableInventory", 1);
                 Machine(@"Policies\Microsoft\Windows\AppCompat", "DisableUAR", 1);
                 Service("DiagTrack", 4);
-                Service("dmwappushservice", 4);
                 break;
             case "feather-background-apps":
                 Machine(@"Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 0);
@@ -151,6 +151,7 @@ public static class FeatherCatalog
                 Service("RemoteRegistry", 4);
                 Service("WMPNetworkSvc", 4);
                 Service("Fax", 4);
+                Service("dmwappushservice", 4);
                 break;
             case "feather-lowram-services":
                 Service("WSearch", 4);
@@ -208,14 +209,43 @@ public static class FeatherCatalog
             return;
         }
         enabled.Value = "false";
-        var settings = new XmlWriterSettings { Encoding = encoding, Indent = false, OmitXmlDeclaration = false };
-        using var writer = XmlWriter.Create(path, settings);
-        document.Save(writer);
+        byte[] rewritten;
+        using (var buffer = new MemoryStream())
+        {
+            var writerSettings = new XmlWriterSettings { Encoding = encoding, Indent = false, OmitXmlDeclaration = false };
+            using (var writer = XmlWriter.Create(buffer, writerSettings)) document.Save(writer);
+            rewritten = buffer.ToArray();
+        }
+        // Never replace a task with bytes that do not read back as Enabled=false.
+        using (var checkStream = new MemoryStream(rewritten))
+        {
+            var check = XDocument.Load(checkStream, LoadOptions.PreserveWhitespace);
+            var checkEnabled = check.Root?.Elements().FirstOrDefault(element => element.Name.LocalName == "Settings")
+                ?.Elements().FirstOrDefault(element => element.Name.LocalName == "Enabled");
+            if (checkEnabled is null || !bool.TryParse(checkEnabled.Value, out var checkValue) || checkValue)
+                throw new InvalidDataException("The rewritten task XML did not verify; the original file is untouched.");
+        }
+        var temporary = path + ".feather-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllBytes(temporary, rewritten);
+            File.Replace(temporary, path, null);
+        }
+        finally
+        {
+            if (File.Exists(temporary)) File.Delete(temporary);
+        }
         log($"Feather task disabled: {path}");
     }
 
-    private static Encoding TaskEncoding(byte[] bytes) =>
-        bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE ? new UnicodeEncoding(false, true) :
-        bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF ? new UnicodeEncoding(true, true) :
-        new UTF8Encoding(true);
+    private static Encoding TaskEncoding(byte[] bytes)
+    {
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) return new UnicodeEncoding(false, true);
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) return new UnicodeEncoding(true, true);
+        // XML starts with '<': detect BOM-less UTF-16 from the first two bytes.
+        if (bytes.Length >= 2 && bytes[0] == 0x3C && bytes[1] == 0x00) return new UnicodeEncoding(false, true);
+        if (bytes.Length >= 2 && bytes[0] == 0x00 && bytes[1] == 0x3C) return new UnicodeEncoding(true, true);
+        var hasBom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        return new UTF8Encoding(hasBom);
+    }
 }
