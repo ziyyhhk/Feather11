@@ -10,6 +10,10 @@ on:
         required: false
         type: string
         default: ''
+      image_index:
+        required: false
+        type: string
+        default: '1'
   workflow_dispatch:
     inputs:
       artifact_name:
@@ -19,6 +23,11 @@ on:
       run_id:
         description: Workflow run that owns the artifact
         required: true
+        type: string
+      image_index:
+        description: Image index inside sources\install.wim
+        required: false
+        default: '1'
         type: string
 
 permissions:
@@ -68,6 +77,7 @@ jobs:
         run: |
           .\feather\scripts\Invoke-FeatherAudit.ps1 `
             -IsoPath $env:FEATHER_ISO `
+            -Index ${{ inputs.image_index }} `
             -OutputPath D:\feather\out\benchmark.json `
             -ScratchRoot D:\feather\audit
 
@@ -77,15 +87,19 @@ jobs:
         run: |
           if (Test-Path D:\feather\out\benchmark.json) {
             $report = Get-Content D:\feather\out\benchmark.json -Raw | ConvertFrom-Json
-            @(
-              '# Feather11 benchmark',
-              '',
-              "- Edition: $($report.image.edition) ($($report.image.architecture), $($report.image.version))",
-              "- Applied footprint: $([math]::Round($report.installed.appliedBytesByVolumeDelta / 1GB, 2)) GiB",
-              "- Services: $($report.services.total), automatic $($report.services.automatic), disabled $($report.services.disabled)",
-              "- Provisioned apps: $($report.packages.provisionedApps), packages $($report.packages.packages), drivers $($report.packages.drivers)",
-              "- Idle RAM / CPU / boot time: NOT TESTED (hosted runner cannot boot the image); see feather/docs/VM-TESTING.md"
-            ) | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+            if ($report.status -ne 'ok') {
+              "- Benchmark failed: $($report.error)" | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+            } else {
+              @(
+                '# Feather11 benchmark',
+                '',
+                "- Edition: $($report.image.edition) ($($report.image.architecture), $($report.image.version))",
+                "- Applied footprint: $([math]::Round($report.installed.appliedBytesByVolumeDelta / 1GB, 2)) GiB",
+                "- Services: $($report.services.total), automatic $($report.services.automatic), disabled $($report.services.disabled)",
+                "- Provisioned apps: $($report.packages.provisionedApps), packages $($report.packages.total), drivers $($report.packages.drivers)",
+                "- Idle RAM / CPU / boot time: NOT TESTED (hosted runner cannot boot the image); see feather/docs/VM-TESTING.md"
+              ) | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+            }
           } else {
             '- Benchmark produced no report.' | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
           }

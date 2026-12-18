@@ -4,23 +4,23 @@
     Measures a built Feather11 ISO without booting it.
 
 .DESCRIPTION
-    Mounts the ISO, reads the install image with DISM, applies it to a scratch
-    directory, measures the real volume delta, loads the offline hives and
+    Mounts the ISO read-only, reads the install image with DISM, applies it to a
+    scratch directory, measures the volume delta, loads the offline hives and
     records service, policy, startup, package, capability, driver and task
     counts. Idle RAM, idle CPU and boot time cannot be measured on a
     GitHub-hosted runner and are reported as NOT TESTED with a reason.
 
-    This script only reads the ISO and writes below -ScratchRoot. It never
-    changes the source image.
+    This script only reads the source media. It writes the JSON report, a DISM
+    log copy next to it, and scratch data below -ScratchRoot.
 
 .PARAMETER IsoPath
-    Feather11 ISO produced by the build workflow.
+    Feather11 ISO (or an already extracted media directory is not supported).
 
 .PARAMETER OutputPath
     JSON report path.
 
 .PARAMETER ScratchRoot
-    NTFS directory with at least 25 GB free (defaults to the runner temp dir).
+    NTFS directory with free space for the applied image (formula in the docs).
 
 .PARAMETER Index
     Install image index inside sources\install.wim (default 1).
@@ -43,20 +43,51 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-function Invoke-Checked {
-    param([string]$FilePath, [string[]]$Arguments)
-    & $FilePath @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "$FilePath failed with exit code $LASTEXITCODE" }
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Run this audit from an elevated PowerShell session (ISO mount, DISM apply and hive load need administrator rights).'
+}
+
+function Invoke-Native {
+    param([string]$FilePath, [string[]]$Arguments, [string]$What)
+    $output = & $FilePath @Arguments 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $tail = ($output | Select-Object -Last 20 | Out-String).Trim()
+        throw "$What failed with exit code $LASTEXITCODE.`n$tail"
+    }
+    return $output
 }
 
 function Get-RegValue {
     param([string]$HiveRoot, [string]$SubKey, [string]$Name)
     try {
         $item = Get-ItemProperty -LiteralPath "Registry::$HiveRoot\$SubKey" -Name $Name -ErrorAction Stop
-        return $item.$Name
+        $property = $item.PSObject.Properties[$Name]
+        if ($null -eq $property) { return $null }
+        return $property.Value
     } catch {
         return $null
     }
+}
+
+function Get-Field {
+    param([string]$Text, [string]$Pattern)
+    $found = [regex]::Matches($Text, $Pattern)
+    if ($found.Count -eq 0) { return $null }
+    # The last match wins: DISM prints a tool banner before the image metadata.
+    return $found[$found.Count - 1].Groups[1].Value.Trim()
+}
+
+function Unload-Hive {
+    param([string]$Name)
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        [GC]::Collect()
+        [GC]::WaitForPendingFinalizers()
+        & reg.exe unload $Name 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
 }
 
 $iso = (Resolve-Path -LiteralPath $IsoPath).Path
@@ -64,13 +95,18 @@ $outputFull = [System.IO.Path]::GetFullPath($OutputPath)
 New-Item -ItemType Directory -Force -Path $ScratchRoot, (Split-Path -Parent $outputFull) | Out-Null
 $scratch = Join-Path $ScratchRoot ('audit-' + [guid]::NewGuid().ToString('N'))
 $apply = Join-Path $scratch 'apply'
-$wim = Join-Path $scratch 'install.wim'
-$dismLog = Join-Path $scratch 'dism.log'
+$dismLog = Join-Path ([System.IO.Path]::GetTempPath()) ('feather-audit-' + [guid]::NewGuid().ToString('N') + '.dism.log')
+$hiveSuffix = [guid]::NewGuid().ToString('N')
+$systemHive = "HKLM\FeatherAuditSystem_$hiveSuffix"
+$softwareHive = "HKLM\FeatherAuditSoftware_$hiveSuffix"
+$defaultHive = "HKLM\FeatherAuditDefault_$hiveSuffix"
 New-Item -ItemType Directory -Force -Path $apply | Out-Null
 
 $report = [ordered]@{
     schemaVersion = 1
-    generatedAt = (Get-Date).ToUniversalTime().ToString('o')
+    status = 'running'
+    startedAt = (Get-Date).ToUniversalTime().ToString('o')
+    finishedAt = $null
     iso = [ordered]@{ path = $iso; bytes = (Get-Item -LiteralPath $iso).Length; sha256 = (Get-FileHash -LiteralPath $iso -Algorithm SHA256).Hash }
     image = $null
     installed = $null
@@ -85,78 +121,137 @@ $report = [ordered]@{
         bootTime = 'Same reason: no bootable guest on the hosted runner.'
         firstBoot = 'Same reason: the applied image is measured offline, before first boot.'
     }
+    error = $null
 }
 
-$mounted = $false
+$mountedByUs = $false
 $loaded = @()
+$failure = $null
 try {
+    $alreadyMounted = $false
+    try {
+        $existing = Get-DiskImage -ImagePath $iso -ErrorAction Stop
+        $alreadyMounted = [bool]$existing.Attached
+    } catch {
+        $alreadyMounted = $false
+    }
     Write-Host "Mounting $iso read-only"
-    $disk = Mount-DiskImage -ImagePath $iso -Access ReadOnly -PassThru
-    $mounted = $true
-    $drive = ($disk | Get-Volume).DriveLetter
+    if ($alreadyMounted) {
+        $disk = Get-DiskImage -ImagePath $iso
+    } else {
+        $disk = Mount-DiskImage -ImagePath $iso -Access ReadOnly -PassThru
+        $mountedByUs = $true
+    }
+    $volume = $disk | Get-Volume
+    $drive = if ($volume) { $volume.DriveLetter } else { $null }
     if (-not $drive) { throw 'The ISO mounted without a drive letter.' }
     $root = "${drive}:"
+
     $sourceWim = Join-Path $root 'sources\install.wim'
-    if (-not (Test-Path -LiteralPath $sourceWim)) {
-        $sourceEsd = Join-Path $root 'sources\install.esd'
-        if (-not (Test-Path -LiteralPath $sourceEsd)) { throw 'The ISO has no sources\install.wim or install.esd.' }
+    $sourceEsd = Join-Path $root 'sources\install.esd'
+    $sourceSwm = Join-Path $root 'sources\install.swm'
+    $wim = $null
+    $effectiveIndex = $Index
+    if (Test-Path -LiteralPath $sourceWim) {
+        $wim = $sourceWim
+    } elseif (Test-Path -LiteralPath $sourceEsd) {
+        $wim = Join-Path $scratch 'install.wim'
         Write-Host 'Exporting ESD to WIM for measurement'
-        Invoke-Checked dism.exe @('/English', "/Export-Image", "/SourceImageFile:$sourceEsd", "/SourceIndex:$Index", "/DestinationImageFile:$wim", '/Compress:recovery', '/CheckIntegrity')
+        Invoke-Native dism.exe @('/English', '/Export-Image', "/SourceImageFile:$sourceEsd", "/SourceIndex:$Index",
+            "/DestinationImageFile:$wim", '/Compress:recovery', '/CheckIntegrity') 'ESD export' | Out-Null
+        $effectiveIndex = 1
+    } elseif (Test-Path -LiteralPath $sourceSwm) {
+        throw 'Split WIM media (install.swm) is not supported by this audit. Use the single-image output of the build.'
     } else {
-        Copy-Item -LiteralPath $sourceWim -Destination $wim
+        throw 'The ISO has no sources\install.wim or install.esd.'
     }
 
-    $wimInfo = & dism.exe /English "/Get-WimInfo" "/wimFile:$wim" "/index:$Index"
-    if ($LASTEXITCODE -ne 0) { throw 'DISM could not read the install image.' }
+    $wimInfo = Invoke-Native dism.exe @('/English', '/Get-WimInfo', "/wimFile:$wim", "/index:$effectiveIndex") 'DISM Get-WimInfo'
     $text = $wimInfo -join "`n"
-    $field = { param($pattern) if ($text -match $pattern) { $Matches[1].Trim() } else { $null } }
     $report.image = [ordered]@{
-        index = $Index
-        name = & $field '(?m)^Name\s*:\s*(.+)$'
-        edition = & $field '(?m)^Edition\s*:\s*(.+)$'
-        architecture = & $field '(?m)^Architecture\s*:\s*(.+)$'
-        version = & $field '(?m)^Version\s*:\s*(.+)$'
+        sourceIndex = $Index
+        appliedIndex = $effectiveIndex
+        name = Get-Field $text '(?m)^[ \t]*Name[ \t]+:[ \t]*(.+)$'
+        edition = Get-Field $text '(?m)^[ \t]*Edition[ \t]+:[ \t]*(.+)$'
+        architecture = Get-Field $text '(?m)^[ \t]*Architecture[ \t]+:[ \t]*(.+)$'
+        version = Get-Field $text '(?m)^[ \t]*Version[ \t]+:[ \t]*([0-9][0-9.]*)[ \t]*$'
         wimBytes = (Get-Item -LiteralPath $wim).Length
     }
 
     if (-not $SkipApply) {
         $volumeName = (Get-Item -LiteralPath $ScratchRoot).PSDrive.Name
-        $before = (Get-PSDrive -Name $volumeName).Used
+        $beforeDrive = Get-PSDrive -Name $volumeName
+        if ($null -eq $beforeDrive.Used -or $null -eq $beforeDrive.Free) {
+            throw "The scratch volume '$volumeName' does not report Used/Free space; choose a local NTFS path."
+        }
+        $uncompressed = Get-Field $text '(?m)^[ \t]*Size[ \t]+:[ \t]*([0-9,]+) bytes$'
+        if ($uncompressed) {
+            $imageBytes = [long]($uncompressed -replace '[^0-9]', '')
+            $required = $imageBytes + (2GB)
+            if ($beforeDrive.Free -lt $required) {
+                throw ("The scratch volume needs at least {0:N1} GiB free for this image plus 2 GiB margin; {1:N1} GiB is available." -f
+                    ($required / 1GB), ($beforeDrive.Free / 1GB))
+            }
+        }
+        $beforeUsed = [long]$beforeDrive.Used
+
         Write-Host "Applying image to $apply (this takes several minutes)"
-        Invoke-Checked dism.exe @('/English', "/Apply-Image", "/ImageFile:$wim", "/Index:$Index", "/ApplyDir:$apply", '/CheckIntegrity', "/LogPath:$dismLog")
-        $after = (Get-PSDrive -Name $volumeName).Used
-        $files = @(Get-ChildItem -LiteralPath $apply -Recurse -Force -File)
-        $directories = @(Get-ChildItem -LiteralPath $apply -Recurse -Force -Directory)
+        Invoke-Native dism.exe @('/English', "/Apply-Image", "/ImageFile:$wim", "/Index:$effectiveIndex",
+            "/ApplyDir:$apply", '/CheckIntegrity', "/LogPath:$dismLog") 'DISM Apply-Image' | Out-Null
+
+        $afterDrive = Get-PSDrive -Name $volumeName
+        $afterUsed = [long]$afterDrive.Used
+        $delta = $afterUsed - $beforeUsed
+        if ($delta -lt 0) { Write-Warning "The volume-delta measurement is negative ($delta); another process freed space during the apply." }
+
+        $entries = @()
+        $enumerationError = $null
+        try {
+            $entries = @(Get-ChildItem -LiteralPath $apply -Recurse -Force -ErrorAction Stop)
+        } catch {
+            $enumerationError = $_.Exception.Message
+        }
+        $files = @($entries | Where-Object { -not $_.PSIsContainer })
+        $directories = @($entries | Where-Object { $_.PSIsContainer })
         $report.installed = [ordered]@{
-            appliedBytesByVolumeDelta = [long]($after - $before)
+            volume = $volumeName
+            usedBefore = $beforeUsed
+            usedAfter = $afterUsed
+            freeBefore = [long]$beforeDrive.Free
+            freeAfter = [long]$afterDrive.Free
+            appliedBytesByVolumeDelta = $delta
             logicalFileBytes = [long](($files | Measure-Object -Property Length -Sum).Sum)
             files = $files.Count
             directories = $directories.Count
-            note = 'Volume delta is the real allocated footprint of the applied image (hard links counted once). It is measured before first boot.'
+            enumerationError = $enumerationError
+            note = 'Allocated-bytes delta of the whole scratch volume (Get-PSDrive Used = size minus free) across the DISM apply. Hard links are counted once and allocation honours compression, but it is volume-wide: NTFS metadata, the pagefile if it is on this volume, and anything else writing there during the apply are included. The DISM log is written outside this volume. This is a pre-first-boot figure; Windows creates more files on first boot, so it is not the final installed size.'
         }
 
-        $systemHive = Join-Path $apply 'Windows\System32\config\SYSTEM'
-        $softwareHive = Join-Path $apply 'Windows\System32\config\SOFTWARE'
-        $defaultHive = Join-Path $apply 'Users\Default\NTUSER.DAT'
-        & reg.exe load 'HKLM\FeatherAuditSystem' $systemHive | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Could not load the offline SYSTEM hive.' }
-        $loaded += 'HKLM\FeatherAuditSystem'
-        & reg.exe load 'HKLM\FeatherAuditSoftware' $softwareHive | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Could not load the offline SOFTWARE hive.' }
-        $loaded += 'HKLM\FeatherAuditSoftware'
-        & reg.exe load 'HKLM\FeatherAuditDefault' $defaultHive | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Could not load the offline default-user hive.' }
-        $loaded += 'HKLM\FeatherAuditDefault'
+        $systemPath = Join-Path $apply 'Windows\System32\config\SYSTEM'
+        $softwarePath = Join-Path $apply 'Windows\System32\config\SOFTWARE'
+        $defaultPath = Join-Path $apply 'Users\Default\NTUSER.DAT'
+        foreach ($pair in @(@($systemHive, $systemPath), @($softwareHive, $softwarePath), @($defaultHive, $defaultPath))) {
+            Invoke-Native reg.exe @('load', $pair[0], $pair[1]) "Registry load $($pair[0])" | Out-Null
+            $loaded += $pair[0]
+        }
 
-        $current = (Get-ItemProperty -LiteralPath 'Registry::HKLM\FeatherAuditSystem\Select' -Name Current).Current
-        $servicesKey = "HKLM\FeatherAuditSystem\ControlSet{0:D3}\Services" -f $current
+        $current = (Get-ItemProperty -LiteralPath "Registry::$systemHive\Select" -Name Current).Current
+        $servicesKey = "$systemHive\ControlSet{0:D3}\Services" -f $current
         $starts = @{}
+        $withoutStart = 0
         foreach ($service in Get-ChildItem -LiteralPath "Registry::$servicesKey") {
-            $start = (Get-ItemProperty -LiteralPath $service.PSPath -Name Start -ErrorAction SilentlyContinue).Start
-            $starts[$service.PSChildName] = if ($null -eq $start) { -1 } else { [int]$start }
+            $item = Get-ItemProperty -LiteralPath $service.PSPath -Name Start -ErrorAction SilentlyContinue
+            $start = $null
+            if ($null -ne $item) {
+                $property = $item.PSObject.Properties['Start']
+                if ($null -ne $property) { $start = $property.Value }
+            }
+            if ($null -eq $start) { $withoutStart++; continue }
+            $starts[$service.PSChildName] = [int]$start
         }
         $report.services = [ordered]@{
             total = $starts.Count
+            keysWithoutStart = $withoutStart
             boot = @($starts.Values | Where-Object { $_ -eq 0 }).Count
             automatic = @($starts.Values | Where-Object { $_ -eq 2 }).Count
             manual = @($starts.Values | Where-Object { $_ -eq 3 }).Count
@@ -168,39 +263,41 @@ try {
         }
 
         $report.policies = [ordered]@{
-            allowTelemetry = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry'
-            backgroundAppsDenied = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Windows\AppPrivacy' 'LetAppsRunInBackground'
-            activityFeed = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Windows\System' 'EnableActivityFeed'
-            crossDeviceClipboard = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Windows\System' 'AllowCrossDeviceClipboard'
-            deliveryOptimizationMode = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode'
-            webSearch = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Windows\Windows Search' 'DisableWebSearch'
-            edgeBackgroundMode = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Edge' 'BackgroundModeEnabled'
-            edgeStartupBoost = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Edge' 'StartupBoostEnabled'
-            globalBackgroundApps = Get-RegValue 'HKLM\FeatherAuditDefault' 'Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled'
-            consumerFeatures = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures'
-            copilot = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot'
-            widgets = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Dsh' 'AllowNewsAndInterests'
-            defenderDisabled = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Windows Defender' 'DisableAntiSpyware'
-            updateBlocked = Get-RegValue 'HKLM\FeatherAuditSoftware' 'Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoUpdate'
+            allowTelemetry = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry'
+            backgroundAppsDenied = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\AppPrivacy' 'LetAppsRunInBackground'
+            activityFeed = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\System' 'EnableActivityFeed'
+            crossDeviceClipboard = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\System' 'AllowCrossDeviceClipboard'
+            deliveryOptimizationMode = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\DeliveryOptimization' 'DODownloadMode'
+            webSearch = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\Windows Search' 'DisableWebSearch'
+            edgeBackgroundMode = Get-RegValue $softwareHive 'Policies\Microsoft\Edge' 'BackgroundModeEnabled'
+            edgeStartupBoost = Get-RegValue $softwareHive 'Policies\Microsoft\Edge' 'StartupBoostEnabled'
+            globalBackgroundApps = Get-RegValue $defaultHive 'Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled'
+            consumerFeatures = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\CloudContent' 'DisableWindowsConsumerFeatures'
+            copilot = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\WindowsCopilot' 'TurnOffWindowsCopilot'
+            widgets = Get-RegValue $softwareHive 'Policies\Microsoft\Dsh' 'AllowNewsAndInterests'
+            defenderDisabled = Get-RegValue $softwareHive 'Policies\Microsoft\Windows Defender' 'DisableAntiSpyware'
+            updateBlocked = Get-RegValue $softwareHive 'Policies\Microsoft\Windows\WindowsUpdate\AU' 'NoAutoUpdate'
         }
 
-        $packages = & dism.exe /English "/Image:$apply" /Get-Packages
-        $apps = & dism.exe /English "/Image:$apply" /Get-ProvisionedAppxPackages
-        $capabilities = & dism.exe /English "/Image:$apply" /Get-Capabilities
-        $drivers = & dism.exe /English "/Image:$apply" /Get-Drivers
-        $features = & dism.exe /English "/Image:$apply" /Get-Features
+        $packages = Invoke-Native dism.exe @('/English', "/Image:$apply", '/Get-Packages') 'DISM Get-Packages'
+        $apps = Invoke-Native dism.exe @('/English', "/Image:$apply", '/Get-ProvisionedAppxPackages') 'DISM Get-ProvisionedAppxPackages'
+        $capabilities = Invoke-Native dism.exe @('/English', "/Image:$apply", '/Get-Capabilities') 'DISM Get-Capabilities'
+        $drivers = Invoke-Native dism.exe @('/English', "/Image:$apply", '/Get-Drivers', '/Format:List') 'DISM Get-Drivers'
+        $features = Invoke-Native dism.exe @('/English', "/Image:$apply", '/Get-Features') 'DISM Get-Features'
         $report.packages = [ordered]@{
-            packages = @($packages | Select-String -Pattern '^Package Identity').Count
-            provisionedApps = @($apps | Select-String -Pattern '^PackageName').Count
-            capabilities = @($capabilities | Select-String -Pattern '^Capability Identity').Count
-            drivers = @($drivers | Select-String -Pattern '^Published Name').Count
-            enabledFeatures = @($features | Select-String -Pattern '^State\s*:\s*Enabled').Count
+            total = @($packages | Select-String -Pattern '^[ \t]*Package Identity').Count
+            installed = @($packages | Select-String -Pattern '^[ \t]*State[ \t]*:[ \t]*Installed').Count
+            provisionedApps = @($apps | Select-String -Pattern '^[ \t]*PackageName').Count
+            capabilitiesKnown = @($capabilities | Select-String -Pattern '^[ \t]*Capability Identity').Count
+            capabilitiesInstalled = @($capabilities | Select-String -Pattern '^[ \t]*State[ \t]*:[ \t]*Installed').Count
+            drivers = @($drivers | Select-String -Pattern '^[ \t]*Published Name').Count
+            enabledFeatures = @($features | Select-String -Pattern '^[ \t]*State[ \t]*:[ \t]*Enabled').Count
         }
 
         $runKeys = @(
-            'HKLM\FeatherAuditSoftware\Microsoft\Windows\CurrentVersion\Run',
-            'HKLM\FeatherAuditSoftware\WOW6432Node\Microsoft\Windows\CurrentVersion\Run',
-            'HKLM\FeatherAuditDefault\Software\Microsoft\Windows\CurrentVersion\Run'
+            "$softwareHive\Microsoft\Windows\CurrentVersion\Run",
+            "$softwareHive\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+            "$defaultHive\Software\Microsoft\Windows\CurrentVersion\Run"
         )
         $runEntries = 0
         foreach ($key in $runKeys) {
@@ -212,7 +309,8 @@ try {
             (Join-Path $apply 'ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp'),
             (Join-Path $apply 'Users\Default\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup')
         )
-        $folderEntries = @($startupFolders | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-ChildItem -LiteralPath $_ -Force }).Count
+        $folderEntries = @($startupFolders | Where-Object { Test-Path -LiteralPath $_ } |
+            ForEach-Object { Get-ChildItem -LiteralPath $_ -Force }).Count
         $report.startup = [ordered]@{ runEntries = $runEntries; startupFolderEntries = $folderEntries }
 
         $tasks = @(Get-ChildItem -LiteralPath (Join-Path $apply 'Windows\System32\Tasks') -Recurse -File -ErrorAction SilentlyContinue)
@@ -223,18 +321,33 @@ try {
         }
         $report.scheduledTasks = [ordered]@{ total = $tasks.Count; disabled = $disabled }
     }
+} catch {
+    $failure = $_
 } finally {
-    foreach ($hive in $loaded) { & reg.exe unload $hive | Out-Null }
-    if ($mounted) {
-        Write-Host 'Dismounting ISO'
-        Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null
+    foreach ($hive in $loaded) {
+        if (-not (Unload-Hive $hive)) { Write-Warning "Could not unload $hive; the scratch tree may not be removable." }
     }
-    if (Test-Path -LiteralPath $scratch) {
-        Write-Host "Removing $scratch"
-        Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+    if ($mountedByUs) {
+        try { Dismount-DiskImage -ImagePath $iso -ErrorAction Stop | Out-Null }
+        catch { Write-Warning "Could not dismount $iso : $($_.Exception.Message)" }
     }
 }
 
-$report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $outputFull -Encoding UTF8
+$report.finishedAt = (Get-Date).ToUniversalTime().ToString('o')
+$report.status = if ($failure) { 'failed' } else { 'ok' }
+if ($failure) { $report.error = $failure.Exception.Message }
+
+# Always publish the report before the expensive scratch deletion.
+$temporary = "$outputFull.tmp"
+$report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $temporary -Encoding UTF8
+Move-Item -LiteralPath $temporary -Destination $outputFull -Force
+if (Test-Path -LiteralPath $dismLog) {
+    Copy-Item -LiteralPath $dismLog -Destination "$outputFull.dism.log" -Force
+    Remove-Item -LiteralPath $dismLog -Force -ErrorAction SilentlyContinue
+}
+if (Test-Path -LiteralPath $scratch) {
+    Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($failure) { throw $failure }
+
 Write-Host "Audit report: $outputFull"
-$report | ConvertTo-Json -Depth 8

@@ -1,4 +1,4 @@
-# Benchmarking Feather11
+﻿# Benchmarking Feather11
 
 ## What CI measures
 
@@ -13,9 +13,9 @@ scratch directory, and records:
 | Installed footprint | NTFS volume `Used` delta around the DISM apply (hard links counted once) |
 | Files / directories | Recursive enumeration after apply |
 | Services by start type | Offline `SYSTEM` hive, current control set |
-| Specific services | `WinDefend`, `wuauserv`, `DiagTrack`, `WSearch`, `SysMain`, `Audio`, `Dhcp`, `WpnService`, `WinREAgent` |
+| Specific services | `WinDefend`, `wuauserv`, `DiagTrack`, `WSearch`, `SysMain`, `Audiosrv`, `Dhcp`, `WpnService`, `WinREAgent` |
 | Policies | Actual offline registry values (`AllowTelemetry`, background apps, activity feed, clipboard, Delivery Optimization, web search, Edge, Copilot, Widgets, Defender, Update) |
-| Packages / apps / capabilities / drivers / enabled features | DISM on the applied image |
+| Packages / apps / capabilities / drivers / enabled features | DISM on the applied image; capability counts distinguish known vs installed |
 | Startup entries | Machine and default-user Run keys plus Startup folders |
 | Scheduled tasks | Total task files and how many contain `Enabled=false` |
 
@@ -42,7 +42,8 @@ Tiny11 under identical offline conditions:
 ```
 
 Compare `installed.appliedBytesByVolumeDelta`, `packages`, `services` and
-`policies`. Offline differences are real but do not prove runtime behavior.
+`policies`. Check the report `status` first: a failed audit still writes a partial
+report with the error message. Offline differences are real but do not prove runtime behavior.
 
 ## What CI cannot measure
 

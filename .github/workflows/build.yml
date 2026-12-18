@@ -112,16 +112,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'ISO VERIFICATION FAILED.' }
 
       - name: Measure installed footprint and offline configuration
+        id: audit
         shell: pwsh
         continue-on-error: true
         timeout-minutes: 60
         run: |
-          $ErrorActionPreference = 'Stop'
           $out = Join-Path $env:FEATHER_ROOT 'out'
           & .\feather\scripts\Invoke-FeatherAudit.ps1 `
             -IsoPath (Join-Path $out 'Feather11.iso') `
+            -Index $env:FEATHER_IMAGE_INDEX `
             -OutputPath (Join-Path $out 'benchmark.json') `
-            -ScratchRoot (Join-Path $env:FEATHER_ROOT 'audit')
+            -ScratchRoot (Join-Path $env:FEATHER_ROOT 'audit') 2>&1 |
+            Tee-Object -FilePath (Join-Path $out 'audit.log')
 
       - name: Compose build summary
         if: always()
@@ -129,20 +131,26 @@ jobs:
         run: |
           $out = Join-Path $env:FEATHER_ROOT 'out'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $auditOutcome = '${{ steps.audit.outcome }}'
           $verify = if (Test-Path "$out\verify.json") { Get-Content "$out\verify.json" -Raw | ConvertFrom-Json } else { $null }
           $benchmark = if (Test-Path "$out\benchmark.json") { Get-Content "$out\benchmark.json" -Raw | ConvertFrom-Json } else { $null }
+          $benchmarkStatus = if ($benchmark) { $benchmark.status } else { 'missing' }
+          if ($auditOutcome -ne 'success') {
+            Write-Host "::warning title=Feather11 audit $auditOutcome::The offline audit did not complete; see audit.log and benchmark.json."
+          }
           $summary = [ordered]@{
             project = 'Feather11'
             run = [ordered]@{ id = $env:GITHUB_RUN_ID; number = $env:GITHUB_RUN_NUMBER; ref = $env:GITHUB_REF; sha = $env:GITHUB_SHA }
             recipe = $env:FEATHER_RECIPE
+            audit = [ordered]@{ stepOutcome = $auditOutcome; reportStatus = $benchmarkStatus; error = if ($benchmark) { $benchmark.error } else { $null } }
             source = if ($env:FEATHER_SOURCE_ISO -and (Test-Path $env:FEATHER_SOURCE_ISO)) {
               [ordered]@{ file = (Split-Path $env:FEATHER_SOURCE_ISO -Leaf); bytes = (Get-Item $env:FEATHER_SOURCE_ISO).Length }
             } else { $null }
             iso = if ($verify) { [ordered]@{ bytes = $verify.Bytes; sha256 = $verify.Sha256; editions = @($verify.Images | ForEach-Object { $_.Edition }); bootFilesOk = @($verify.MissingBootFiles).Count -eq 0 } } else { $null }
             installedFootprint = if ($benchmark -and $benchmark.installed) { $benchmark.installed } else { 'NOT TESTED (audit failed or skipped)' }
-            services = if ($benchmark) { $benchmark.services } else { 'NOT TESTED' }
-            policies = if ($benchmark) { $benchmark.policies } else { 'NOT TESTED' }
-            packages = if ($benchmark) { $benchmark.packages } else { 'NOT TESTED' }
+            services = if ($benchmark -and $benchmark.services) { $benchmark.services } else { 'NOT TESTED' }
+            policies = if ($benchmark -and $benchmark.policies) { $benchmark.policies } else { 'NOT TESTED' }
+            packages = if ($benchmark -and $benchmark.packages) { $benchmark.packages } else { 'NOT TESTED' }
             notTested = if ($benchmark) { $benchmark.notTested } else {
               [ordered]@{ idleRam = 'No bootable VM on the hosted runner.'; idleCpu = 'No bootable VM on the hosted runner.'; bootTime = 'No bootable VM on the hosted runner.' }
             }
@@ -151,6 +159,8 @@ jobs:
           $summary | ConvertTo-Json -Depth 10 | Set-Content "$out\build-summary.json" -Encoding UTF8
           $lines = @('# Feather11 build summary', '')
           $lines += "- Recipe: ``$($summary.recipe)``"
+          $lines += "- Audit: step ``$auditOutcome``, report ``$benchmarkStatus``"
+          if ($benchmark -and $benchmark.error) { $lines += "- Audit error: $($benchmark.error)" }
           if ($summary.iso) {
             $lines += "- ISO: $([math]::Round($summary.iso.bytes / 1MB, 1)) MiB, SHA-256 ``$($summary.iso.sha256)``"
             $lines += "- Editions: $($summary.iso.editions -join ', '); boot files present: $($summary.iso.bootFilesOk)"
@@ -158,7 +168,7 @@ jobs:
           if ($benchmark -and $benchmark.installed) {
             $lines += "- Installed footprint (pre-first-boot, volume delta): $([math]::Round($benchmark.installed.appliedBytesByVolumeDelta / 1GB, 2)) GiB"
             $lines += "- Services: $($benchmark.services.total) total, $($benchmark.services.automatic) automatic, $($benchmark.services.disabled) disabled"
-            $lines += "- Provisioned apps: $($benchmark.packages.provisionedApps); packages: $($benchmark.packages.packages); drivers: $($benchmark.packages.drivers)"
+            $lines += "- Provisioned apps: $($benchmark.packages.provisionedApps); packages: $($benchmark.packages.total); drivers: $($benchmark.packages.drivers)"
             $lines += "- Disabled scheduled tasks: $($benchmark.scheduledTasks.disabled) / $($benchmark.scheduledTasks.total)"
           } else { $lines += '- Installed footprint: NOT TESTED (audit failed or skipped)' }
           $lines += '- Idle RAM / idle CPU / boot time: NOT TESTED on the hosted runner; see feather/docs/VM-TESTING.md'
@@ -174,6 +184,8 @@ jobs:
             D:\feather\out\build-report.json
             D:\feather\out\verify.json
             D:\feather\out\benchmark.json
+            D:\feather\out\benchmark.json.dism.log
+            D:\feather\out\audit.log
             D:\feather\out\build-summary.json
             D:\feather\out\build-summary.md
           if-no-files-found: warn
