@@ -26,7 +26,7 @@ public sealed class FeatherCatalogTests
         var ids = FeatherCatalog.Options.Select(option => option.Id).ToArray();
         Assert.Equal(ids.Length, ids.Distinct(StringComparer.OrdinalIgnoreCase).Count());
         foreach (var id in ids)
-            Assert.Single(CleanupCatalog.Options.Where(option => option.Id == id));
+            Assert.Single(CleanupCatalog.Options, option => option.Id == id);
     }
 
     [Fact]
