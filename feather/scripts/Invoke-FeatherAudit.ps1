@@ -347,7 +347,14 @@ try {
             $xml = [System.IO.File]::ReadAllText($task.FullName)
             if ($xml -match '<Enabled>\s*false\s*</Enabled>') { $disabled++ }
         }
-        $report.scheduledTasks = [ordered]@{ rootExists = (Test-Path -LiteralPath $tasksRoot); total = $tasks.Count; disabledTotal = $disabled; inaccessible = $taskErrors.Count; note = 'Counts every task file containing any <Enabled>false</Enabled>, including tasks Windows already ships disabled.' }
+        $report.scheduledTasks = [ordered]@{
+            rootExists = (Test-Path -LiteralPath $tasksRoot)
+            total = if ($tasks.Count -gt 0) { $tasks.Count } else { $null }
+            disabledTotal = if ($tasks.Count -gt 0) { $disabled } else { $null }
+            inaccessible = $taskErrors.Count
+            error = if ($tasks.Count -gt 0) { $null } else { 'Task files could not be enumerated on the applied image (ACL-protected); count not measured.' }
+            note = 'Counts every task file containing any <Enabled>false</Enabled>, including tasks Windows already ships disabled.'
+        }
     }
 } catch {
     $failure = $_
