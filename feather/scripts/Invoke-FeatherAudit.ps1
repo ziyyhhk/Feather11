@@ -164,21 +164,26 @@ try {
     $sourceEsd = Join-Path $root 'sources\install.esd'
     $sourceSwm = Join-Path $root 'sources\install.swm'
     $wim = $null
-    $effectiveIndex = $Index
     if (Test-Path -LiteralPath $sourceWim) {
         $wim = $sourceWim
     } elseif (Test-Path -LiteralPath $sourceEsd) {
-        $wim = Join-Path $scratch 'install.wim'
-        Write-Host 'Exporting ESD to WIM for measurement'
-        Invoke-Native dism.exe @('/English', '/Export-Image', "/SourceImageFile:$sourceEsd", "/SourceIndex:$Index",
-            "/DestinationImageFile:$wim", '/Compress:recovery', '/CheckIntegrity') 'ESD export' | Out-Null
-        $effectiveIndex = 1
+        $wim = $sourceEsd
     } elseif (Test-Path -LiteralPath $sourceSwm) {
         throw 'Split WIM media (install.swm) is not supported by this audit. Use the single-image output of the build.'
     } else {
         throw 'The ISO has no sources\install.wim or install.esd.'
     }
 
+    # The build output is single-edition, so a source index can legitimately be out of range here.
+    $list = Invoke-Native dism.exe @('/English', '/Get-WimInfo', "/wimFile:$wim") 'DISM Get-WimInfo list'
+    $indices = @($list | Select-String -Pattern '^[ \t]*Index[ \t]+:[ \t]*([0-9]+)' |
+        ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
+    $effectiveIndex = if ($indices -contains $Index) { $Index } elseif ($indices.Count -eq 1) {
+        Write-Warning "Index $Index is not in this image; using its only image (index $($indices[0]))."
+        $indices[0]
+    } else {
+        throw "Index $Index is not in this image. Available: $($indices -join ', ')."
+    }
     $wimInfo = Invoke-Native dism.exe @('/English', '/Get-WimInfo', "/wimFile:$wim", "/index:$effectiveIndex") 'DISM Get-WimInfo'
     $text = $wimInfo -join "`n"
     $report.image = [ordered]@{
@@ -209,8 +214,11 @@ try {
         $beforeUsed = [long]$beforeDrive.Used
 
         Write-Host "Applying image to $apply (this takes several minutes)"
-        Invoke-Native dism.exe @('/English', "/Apply-Image", "/ImageFile:$wim", "/Index:$effectiveIndex",
-            "/ApplyDir:$apply", '/CheckIntegrity', "/LogPath:$dismLog") 'DISM Apply-Image' | Out-Null
+        $applyArguments = @('/English', '/Apply-Image', "/ImageFile:$wim", "/Index:$effectiveIndex",
+            "/ApplyDir:$apply", "/LogPath:$dismLog")
+        # /CheckIntegrity is not supported for solid-compressed ESD sources.
+        if ($wim -notlike '*.esd') { $applyArguments += '/CheckIntegrity' }
+        Invoke-Native dism.exe $applyArguments 'DISM Apply-Image' | Out-Null
 
         $afterDrive = Get-PSDrive -Name $volumeName
         $afterUsed = [long]$afterDrive.Used

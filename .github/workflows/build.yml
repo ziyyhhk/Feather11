@@ -136,7 +136,7 @@ jobs:
           $out = Join-Path $env:FEATHER_ROOT 'out'
           & .\feather\scripts\Invoke-FeatherAudit.ps1 `
             -IsoPath (Join-Path $out 'Feather11.iso') `
-            -Index $env:FEATHER_IMAGE_INDEX `
+            -Index 1 `
             -OutputPath (Join-Path $out 'benchmark.json') `
             -ScratchRoot (Join-Path $env:FEATHER_ROOT 'audit') 2>&1 |
             Tee-Object -FilePath (Join-Path $out 'audit.log')
