@@ -153,7 +153,7 @@ public sealed class FeatherCatalogTests
             "  <Settings>\r\n    <Enabled>true</Enabled>\r\n  </Settings>\r\n</Task>";
         var declared = encodingName switch { "utf8-bom" => "UTF-8", "utf16-nobom" => "UTF-16LE", _ => "UTF-16" };
         var xml = "<?xml version=\"1.0\" encoding=\"" + declared + "\"?>" + body;
-        var encoding = encodingName switch
+        Encoding encoding = encodingName switch
         {
             "utf16-bom" => new UnicodeEncoding(false, true),
             "utf8-bom" => new UTF8Encoding(true),
