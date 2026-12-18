@@ -1,4 +1,4 @@
-# Feather11 optimizations
+﻿# Feather11 optimizations
 
 Every change below is optional, declarative and reversible. The runtime source
 of truth is `src/Tiny11Builder.Core/FeatherCatalog.cs`; the registry-level
@@ -13,10 +13,10 @@ a booted VM (`VM-TESTING.md`). CI measures only what can be measured offline
 
 | Option | Balanced | Low-RAM | What it does |
 | --- | --- | --- | --- |
-| `feather-telemetry-off` | yes | yes | `AllowTelemetry=0`, feedback prompts off, Error Reporting off, AppCompat inventory/AIT/UAR off, `DiagTrack` and `dmwappushservice` disabled |
+| `feather-telemetry-off` | yes | yes | `AllowTelemetry=0`, feedback prompts off, Error Reporting off, AppCompat inventory/AIT/UAR off, `DiagTrack` disabled |
 | `feather-background-apps` | yes | yes | Delivery Optimization peering off (`DODownloadMode=0`), Edge background mode and startup boost off, message sync off |
 | `feather-deny-background-apps` | no | yes | `LetAppsRunInBackground=2`, `GlobalUserDisabled=1` (Microsoft documents possible Search side effects) |
-| `feather-activity-history` | yes | yes | Activity feed publish/upload off, cross-device clipboard off, message sync off |
+| `feather-activity-history` | yes | yes | Activity feed publish/upload off, cross-device clipboard off |
 | `feather-shell-responsiveness` | yes | yes | `StartupDelayInMSec=0`, `MenuShowDelay=200` |
 | `feather-tasks` | yes | yes | Disables CEIP, compatibility, error-reporting and autochk-proxy tasks in place |
 | `feather-legacy-services` | no | yes | Retail demo, remote registry, media sharing, fax and WAP push disabled |

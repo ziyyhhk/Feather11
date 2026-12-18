@@ -86,6 +86,21 @@ jobs:
           Write-Host "Selected index $($image.Index): $($image.Name) ($($image.Edition), build $($image.Version.Build))"
           "FEATHER_IMAGE_INDEX=$($image.Index)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Baseline audit of the Microsoft source image
+        id: baseline
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 45
+        run: |
+          $out = Join-Path $env:FEATHER_ROOT 'out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          & .\feather\scripts\Invoke-FeatherAudit.ps1 `
+            -IsoPath $env:FEATHER_SOURCE_ISO `
+            -Index $env:FEATHER_IMAGE_INDEX `
+            -OutputPath (Join-Path $out 'baseline-benchmark.json') `
+            -ScratchRoot (Join-Path $env:FEATHER_ROOT 'audit-baseline') 2>&1 |
+            Tee-Object -FilePath (Join-Path $out 'baseline-audit.log')
+
       - name: Build Feather11 ISO
         shell: pwsh
         timeout-minutes: 240
@@ -175,6 +190,12 @@ jobs:
           $lines += '- Idle RAM / idle CPU / boot time: NOT TESTED on the hosted runner; see feather/docs/VM-TESTING.md'
           $lines | Set-Content "$out\build-summary.md" -Encoding UTF8
           $lines | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+          if ((Test-Path "$out\baseline-benchmark.json") -and (Test-Path "$out\benchmark.json") -and
+              $benchmark -and $benchmark.status -eq 'ok') {
+            & .\feather\scripts\Compare-FeatherReports.ps1 -Baseline "$out\baseline-benchmark.json" `
+              -Candidate "$out\benchmark.json" -OutputPath "$out\comparison.md"
+            Get-Content "$out\comparison.md" | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+          }
 
       - name: Upload reports
         if: always()
@@ -186,7 +207,11 @@ jobs:
             D:\feather\out\verify.json
             D:\feather\out\benchmark.json
             D:\feather\out\benchmark.json.dism.log
+            D:\feather\out\baseline-benchmark.json
+            D:\feather\out\baseline-benchmark.json.dism.log
             D:\feather\out\audit.log
+            D:\feather\out\baseline-audit.log
+            D:\feather\out\comparison.md
             D:\feather\out\build-summary.json
             D:\feather\out\build-summary.md
           if-no-files-found: warn

@@ -1,0 +1,131 @@
+name: Feather11 Source Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_apply:
+        description: Only inspect the ISO and image metadata (no apply)
+        type: boolean
+        default: false
+      image_index:
+        description: Image index (empty selects Windows 11 Pro)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  FEATHER_ROOT: D:\feather
+
+jobs:
+  audit:
+    name: Audit Microsoft source media
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build the CLI
+        shell: pwsh
+        run: |
+          dotnet build src\Feather11.Cli\Feather11.Cli.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'The CLI did not build.' }
+          "FEATHER_CLI=$((Resolve-Path 'src\Feather11.Cli\bin\Release\net8.0-windows\feather11.exe').Path)" |
+            Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Acquire Microsoft source image
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          SOURCE_ISO_URL: ${{ secrets.SOURCE_ISO_URL }}
+          SOURCE_ISO_SHA256: ${{ secrets.SOURCE_ISO_SHA256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sourceDir = Join-Path $env:FEATHER_ROOT 'source'
+          New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
+          if ($env:SOURCE_ISO_URL) {
+            $arguments = @('download', '--url', $env:SOURCE_ISO_URL, '--directory', $sourceDir)
+            if ($env:SOURCE_ISO_SHA256) { $arguments += @('--sha256', $env:SOURCE_ISO_SHA256) }
+            & $env:FEATHER_CLI @arguments
+          } else {
+            & $env:FEATHER_CLI download --arch x64 --directory $sourceDir
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'SOURCE ACQUISITION FAILED.' }
+          $iso = Get-ChildItem -LiteralPath $sourceDir -Filter *.iso | Select-Object -First 1
+          if (-not $iso) { throw 'SOURCE ACQUISITION FAILED: no ISO.' }
+          "FEATHER_SOURCE_ISO=$($iso.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Select the edition
+        shell: pwsh
+        env:
+          REQUESTED_INDEX: ${{ inputs.image_index }}
+        run: |
+          if ($env:REQUESTED_INDEX) {
+            "FEATHER_IMAGE_INDEX=$env:REQUESTED_INDEX" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            return
+          }
+          $images = & $env:FEATHER_CLI inspect --source $env:FEATHER_SOURCE_ISO --json | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Image inspection failed.' }
+          $image = $images | Where-Object { $_.Edition -eq 'Professional' } | Select-Object -First 1
+          if (-not $image) { $image = $images | Where-Object { $_.Index -gt 0 } | Select-Object -First 1 }
+          "FEATHER_IMAGE_INDEX=$($image.Index)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Audit
+        shell: pwsh
+        timeout-minutes: 60
+        run: |
+          $arguments = @{
+            IsoPath = $env:FEATHER_SOURCE_ISO
+            Index = $env:FEATHER_IMAGE_INDEX
+            OutputPath = 'D:\feather\out\source-audit.json'
+            ScratchRoot = 'D:\feather\audit'
+          }
+          if ('${{ inputs.skip_apply }}' -eq 'true') { $arguments['SkipApply'] = $true }
+          & .\feather\scripts\Invoke-FeatherAudit.ps1 @arguments
+
+      - name: Summarize
+        if: always()
+        shell: pwsh
+        run: |
+          if (-not (Test-Path D:\feather\out\source-audit.json)) {
+            '- Source audit produced no report.' | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+            return
+          }
+          $report = Get-Content D:\feather\out\source-audit.json -Raw | ConvertFrom-Json
+          $lines = @('# Feather11 source audit', '', "- Status: $($report.status)")
+          if ($report.error) { $lines += "- Error: $($report.error)" }
+          if ($report.image) { $lines += "- Image: $($report.image.edition) $($report.image.version) ($($report.image.architecture))" }
+          if ($report.installed) {
+            $lines += "- Applied footprint: $([math]::Round($report.installed.appliedBytesByVolumeDelta / 1GB, 2)) GiB"
+          }
+          if ($report.services) {
+            $lines += "- Services: $($report.services.total), automatic $($report.services.automatic), disabled $($report.services.disabled)"
+          }
+          $lines += '- Idle RAM / CPU / boot: NOT TESTED (see feather/docs/VM-TESTING.md)'
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Feather11-source-audit-${{ github.run_number }}
+          path: |
+            D:\feather\out\source-audit.json
+            D:\feather\out\source-audit.json.dism.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Clean up runner
+        if: always()
+        shell: pwsh
+        run: |
+          if ($env:FEATHER_SOURCE_ISO -and (Test-Path -LiteralPath $env:FEATHER_SOURCE_ISO)) {
+            Dismount-DiskImage -ImagePath $env:FEATHER_SOURCE_ISO -ErrorAction SilentlyContinue | Out-Null
+          }
+          Remove-Item -LiteralPath D:\feather -Recurse -Force -ErrorAction SilentlyContinue
