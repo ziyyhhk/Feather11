@@ -856,12 +856,10 @@ mod tests {
 
     #[test]
     fn rejects_an_invalid_schema() {
-        let error = parse_report(&fixture("invalid.json")).expect_err("invalid fixture must fail");
-        assert!(
-            matches!(error, ValidationError::InvalidReport { .. }),
-            "unexpected error: {}",
-            error
-        );
+        match parse_report(&fixture("invalid.json")) {
+            Err(ValidationError::InvalidReport { .. }) => {}
+            other => panic!("unexpected result: {:?}", other),
+        }
     }
 
     #[test]

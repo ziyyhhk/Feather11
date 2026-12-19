@@ -1,5 +1,9 @@
 # Feather11 VM testing and measurement
 
+> For automated Hyper-V runs, console screenshots and the 2/3/4/8 GB matrix,
+> see `VM-MATRIX.md`. This document is the manual procedure and the
+> measurement definitions.
+
 This is the external, manual procedure for measuring Feather11 against a
 Tiny11 baseline in a Windows 11 virtual machine. GitHub Actions cannot provide a
 reliable interactive Windows desktop VM with nested virtualization, so CI never

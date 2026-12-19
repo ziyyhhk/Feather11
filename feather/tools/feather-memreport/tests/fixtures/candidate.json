@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "tool": {
+    "name": "Measure-FeatherVM",
+    "version": "1.0.0"
+  },
+  "reportKind": "Feather11 guest VM idle measurement",
+  "timestamp": "2026-12-02T10:05:12.7654321+01:00",
+  "hostname": "FEATHER-VM",
+  "userName": "feather",
+  "isElevated": true,
+  "sessionName": "Console",
+  "userInteractive": true,
+  "os": {
+    "caption": "Microsoft Windows 11 Pro",
+    "version": "10.0.26100",
+    "build": "26100.2314",
+    "displayVersion": "24H2",
+    "architecture": "64-bit"
+  },
+  "parameters": {
+    "warmupSeconds": 600,
+    "sampleSeconds": 600,
+    "intervalSeconds": 5,
+    "plannedSamples": 120,
+    "achievedSamples": 119,
+    "samplingStart": "2026-12-02T10:15:12.0000000+01:00",
+    "samplingEnd": "2026-12-02T10:25:13.0000000+01:00",
+    "activePowerPlan": "381b4222-f694-41f0-9685-ff5bb260df2e",
+    "lastBootTime": "2026-12-02T09:48:30.0000000+01:00",
+    "uptimeSecondsAtStart": 1002,
+    "outputPath": "C:\\VM\\candidate-feather11.json"
+  },
+  "vmHardwareAssumptions": {
+    "purpose": "The same VM settings must be used for the Tiny11 baseline and Feather11.",
+    "expected": {
+      "vcpu": 4,
+      "ramMB": 4096,
+      "diskGB": 64,
+      "dynamicMemory": false
+    },
+    "observed": {
+      "logicalProcessors": 4,
+      "totalVisibleRamMB": 4096,
+      "systemDriveSizeGB": 64.0,
+      "firmwareType": "UEFI"
+    },
+    "checks": {
+      "vcpuMatchesExpected": true,
+      "ramWithinToleranceOf4Or8GB": true,
+      "systemDriveNear64GB": true
+    },
+    "userMustConfirm": []
+  },
+  "memorySemantics": {
+    "interpretation": "Read available and standby together."
+  },
+  "summary": {
+    "cpuPercent": { "samples": 119, "average": 2.18, "min": 0.12, "max": 12.5, "last": 1.94 },
+    "availableMB": { "samples": 119, "average": 2903.77, "min": 2810.33, "max": 3012.06, "last": 2920.44 },
+    "committedMB": { "samples": 119, "average": 1420.18, "min": 1388.5, "max": 1488.02, "last": 1411.76 },
+    "cacheMB": { "samples": 0, "average": null, "min": null, "max": null, "last": null },
+    "processCount": { "samples": 119, "average": 96.2, "min": 92, "max": 104, "last": 97 },
+    "runningServiceCount": { "samples": 119, "average": 48.5, "min": 47, "max": 51, "last": 49 },
+    "startupEntries": { "total": 9, "enabled": 7 },
+    "systemDriveC": { "sizeBytes": 68719476736, "usedBytes": 21244149760, "freeBytes": 47475326976 },
+    "pagefile": [
+      { "name": "C:\\pagefile.sys", "allocatedMB": 768, "currentUsageMB": 80, "peakUsageMB": 190 }
+    ],
+    "hiberfileBytes": 3221225472
+  },
+  "samples": {
+    "timestamps": [
+      "2026-12-02T10:15:12.0000000+01:00",
+      "2026-12-02T10:15:17.0000000+01:00"
+    ],
+    "cpuPercent": [1.8, 2.4],
+    "availableMBytes": [2905.2, 2898.7],
+    "committedBytes": [1488977920, 1490022400],
+    "standbyCacheBytes": [724000000, null],
+    "cacheBytes": [null, null],
+    "processCount": [96, 97],
+    "runningServiceCount": [48, 49]
+  },
+  "startupEntries": [
+    {
+      "source": "HKLM Run",
+      "name": "SecurityHealth",
+      "command": "C:\\Windows\\System32\\SecurityHealthSystray.exe",
+      "enabled": true
+    }
+  ],
+  "warnings": []
+}

@@ -24,6 +24,7 @@ fn main() -> ExitCode {
 }
 
 /// Why a command failed.
+#[derive(Debug)]
 enum Failure {
     /// Bad command line; exit code 2.
     Usage(String),
@@ -101,6 +102,12 @@ fn run_compare(args: &[String]) -> Result<(), Failure> {
                 let value = iter
                     .next()
                     .ok_or_else(|| Failure::Usage("--output needs a file path".to_string()))?;
+                if value.starts_with('-') && value != "-" {
+                    return Err(Failure::Usage(format!(
+                        "--output needs a file path, got option '{}'",
+                        value
+                    )));
+                }
                 output = Some(value.as_str());
             }
             other if other.starts_with('-') && other != "-" => {

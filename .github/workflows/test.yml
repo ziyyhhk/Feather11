@@ -36,6 +36,9 @@ jobs:
       - name: cargo test
         run: cargo test --manifest-path feather/tools/feather-wiminfo/Cargo.toml
         working-directory: ${{ github.workspace }}
+      - name: cargo test (feather-memreport)
+        run: cargo test --manifest-path feather/tools/feather-memreport/Cargo.toml
+        working-directory: ${{ github.workspace }}
 
   powershell:
     name: PowerShell and repository validation

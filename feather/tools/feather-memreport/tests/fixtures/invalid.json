@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "tool": {
+    "name": "Measure-FeatherVM",
+    "version": "1.0.0"
+  },
+  "reportKind": "Feather11 guest VM idle measurement",
+  "timestamp": "2026-12-03T08:00:00.0000000+01:00",
+  "hostname": "FEATHER-VM",
+  "summary": {
+    "cpuPercent": { "samples": 118, "average": "fast", "min": 0.31, "max": 18.75, "last": 2.87 }
+  }
+}

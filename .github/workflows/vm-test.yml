@@ -99,7 +99,10 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          if ('${{ inputs.keep_vms }}' -ne 'true') {
-            & .\feather\scripts\Invoke-FeatherVmMatrix.ps1 -CleanupOnly -WorkRoot 'D:\feather-vm\matrix' -Force
+          if ('${{ inputs.keep_vms }}' -ne 'true' -and (Get-Command Get-VM -ErrorAction SilentlyContinue)) {
+            Get-VM -Name 'Feather11-*' -ErrorAction SilentlyContinue |
+              Stop-VM -TurnOff -Force -ErrorAction SilentlyContinue
+            Get-VM -Name 'Feather11-*' -ErrorAction SilentlyContinue |
+              Remove-VM -Force -ErrorAction SilentlyContinue
           }
           Remove-Item -LiteralPath D:\feather-vm -Recurse -Force -ErrorAction SilentlyContinue
