@@ -1,0 +1,105 @@
+name: Feather11 VM Matrix
+
+# Real desktop VM testing. This workflow REQUIRES a self-hosted Windows runner
+# with Hyper-V enabled and enough disk for several 64 GB dynamic VHDX files.
+# GitHub-hosted runners cannot run an interactive Windows desktop VM.
+# Without such a runner this workflow stays queued and produces no results;
+# nothing falls back to the developer machine.
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_name:
+        description: Name of the Feather11 ISO artifact (build with keep_iso=true)
+        required: true
+        type: string
+      run_id:
+        description: Workflow run that owns the ISO artifact
+        required: true
+        type: string
+      configurations:
+        description: RAM configurations in GB, comma separated
+        required: false
+        default: '2,3,4,8'
+        type: string
+      keep_vms:
+        description: Keep the VMs for manual inspection
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  vm-matrix:
+    name: Install and measure Feather11 under Hyper-V
+    runs-on: [self-hosted, windows, hyperv]
+    timeout-minutes: 600
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the ISO artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+        run: |
+          if ($env:RUN_ID -notmatch '^[0-9]+$') { throw 'run_id must be numeric.' }
+          if ($env:ARTIFACT_NAME -notmatch '^[A-Za-z0-9._-]+$') { throw 'artifact_name contains unsupported characters.' }
+          New-Item -ItemType Directory -Force -Path D:\feather-vm\iso | Out-Null
+          gh run download $env:RUN_ID --name $env:ARTIFACT_NAME --dir D:\feather-vm\iso
+          $iso = Get-ChildItem -LiteralPath D:\feather-vm\iso -Recurse -Filter *.iso | Select-Object -First 1
+          if (-not $iso) { throw 'No ISO in the artifact. Re-run the build with keep_iso=true.' }
+          "FEATHER_ISO=$($iso.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "ISO: $($iso.FullName) ($([math]::Round($iso.Length / 1GB, 2)) GiB)"
+
+      - name: Check the VM host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) { throw 'Hyper-V PowerShell module is required on this runner.' }
+          $free = (Get-PSDrive -Name D).Free
+          if ($free -lt 120GB) { throw "D: needs at least 120 GB free for the VM matrix; $([math]::Round($free/1GB,1)) GB available." }
+          $feature = Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All
+          if ($feature.State -ne 'Enabled') { throw "Hyper-V is not enabled: $($feature.State)" }
+          Write-Host "Host ready: $([math]::Round($free/1GB,1)) GB free on D:."
+
+      - name: Run the 2/3/4/8 GB matrix
+        shell: pwsh
+        timeout-minutes: 540
+        run: |
+          $arguments = @{
+            IsoPath = $env:FEATHER_ISO
+            Configurations = '${{ inputs.configurations }}'
+            WorkRoot = 'D:\feather-vm\matrix'
+            ScreenshotIntervalSeconds = 120
+            TestTimeoutMinutes = 90
+            Force = $true
+          }
+          if ('${{ inputs.keep_vms }}' -eq 'true') { $arguments['KeepVms'] = $true }
+          & .\feather\scripts\Invoke-FeatherVmMatrix.ps1 @arguments
+          if ($LASTEXITCODE -ne 0) { throw 'The VM matrix reported failures.' }
+
+      - name: Upload screenshots and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Feather11-vm-matrix-${{ github.run_number }}
+          path: |
+            D:\feather-vm\matrix\**\vm-matrix.json
+            D:\feather-vm\matrix\**\screenshots\*.png
+            D:\feather-vm\matrix\**\guest-report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Clean up
+        if: always()
+        shell: pwsh
+        run: |
+          if ('${{ inputs.keep_vms }}' -ne 'true') {
+            & .\feather\scripts\Invoke-FeatherVmMatrix.ps1 -CleanupOnly -WorkRoot 'D:\feather-vm\matrix' -Force
+          }
+          Remove-Item -LiteralPath D:\feather-vm -Recurse -Force -ErrorAction SilentlyContinue
