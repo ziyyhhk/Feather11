@@ -22,6 +22,7 @@ a booted VM (`VM-TESTING.md`). CI measures only what can be measured offline
 | `feather-legacy-services` | no | yes | Retail demo, remote registry, media sharing, fax and WAP push disabled |
 | `feather-lowram-services` | no | yes | Search indexing (`WSearch`) and `SysMain` disabled |
 | `feather-lowram-tasks` | no | yes | Feedback and disk-diagnostic tasks disabled |
+| `feather-ultra-services` | no | no (Ultra only) | `TrkWks`, `PcaSvc` and `DPS` disabled |
 
 Additionally the recipes select upstream options that remove promotional and
 optional apps, suppress ads/Copilot/Widgets, turn off web search while keeping

@@ -702,6 +702,8 @@
     "Option.feather-lowram-tasks.Description": "Low-RAM profile only. Disable feedback and disk-diagnostic tasks in addition to the balanced task set.",
     "Option.feather-deny-background-apps.Title": "Feather: deny background execution to apps",
     "Option.feather-deny-background-apps.Description": "Force-deny background execution to packaged apps and turn off the user background-apps setting. Low-RAM profile only: Microsoft documents that Search and some apps may not behave as expected.",
+    "Option.feather-ultra-services.Title": "Feather: disable residual optional services",
+    "Option.feather-ultra-services.Description": "Ultra Low-RAM only. Disable link tracking, the program compatibility assistant and the diagnostic policy service. Each is reversible and documented; no RAM effect is measured.",
     "Tools.SomeSkipped": "Some installed image tools were skipped.",
     "Tools.TrustedFallback": "A trusted image tool was selected. Copy details for rejected tool paths and Windows trust results.",
     "Text.Joined656": "The installed tools could list this image, but building it requires newer Windows ADK Deployment Tools. Install them and reopen the app before building.",

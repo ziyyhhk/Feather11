@@ -702,6 +702,8 @@
     "Option.feather-lowram-tasks.Description": "仅限低内存配置。在平衡任务集之外，再禁用反馈和磁盘诊断任务。",
     "Option.feather-deny-background-apps.Title": "禁止应用在后台执行",
     "Option.feather-deny-background-apps.Description": "强制禁止打包应用在后台执行，并关闭用户的后台应用设置。仅限低内存配置：Microsoft 说明搜索和部分应用可能无法按预期工作。",
+    "Option.feather-ultra-services.Title": "禁用残余可选服务",
+    "Option.feather-ultra-services.Description": "仅限超低内存配置。禁用链接跟踪、程序兼容性助手和诊断策略服务。每项都可恢复并有文档说明；未测量内存占用效果。",
     "Tools.SomeSkipped": "已跳过部分已安装的映像工具。",
     "Tools.TrustedFallback": "已选择通过信任检查的映像工具。可复制详细信息，查看被跳过的工具路径和 Windows 信任检查结果。",
     "Text.Joined656": "已安装的工具可以列出此映像的组件，但构建需要较新的 Windows ADK 部署工具。请安装后重新打开应用，再开始构建。",

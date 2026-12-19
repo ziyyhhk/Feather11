@@ -151,6 +151,12 @@ public sealed class FeatherCatalogTests
         Assert.Contains("feather-deny-background-apps", lowRam.SelectedOptions);
         Assert.DoesNotContain("media", lowRam.SelectedOptions);
         Assert.DoesNotContain("feather-lowram-services", balanced.SelectedOptions);
+        var ultra = BuildRecipe.Read(Path.Combine(RepositoryRoot(), "feather", "recipes", "feather11-ultra-lowram.json"));
+        Assert.True(ultra.OmitNetFx3SetupPayload);
+        Assert.Contains("feather-lowram-services", ultra.SelectedOptions);
+        Assert.Contains("feather-deny-background-apps", ultra.SelectedOptions);
+        Assert.Contains("feather-ultra-services", ultra.SelectedOptions);
+        Assert.DoesNotContain("feather-ultra-services", lowRam.SelectedOptions);
     }
 
     [Theory]

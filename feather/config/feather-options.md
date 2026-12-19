@@ -18,6 +18,7 @@ stable, lower-case and unique.
 | `feather-legacy-services` | Low-RAM | Disable legacy optional services that have no consumer on a Feather11 install (retail demo, remote registry, media sharing, fax, WAP push). | Service Engineer |
 | `feather-lowram-services` | Low-RAM only | Disable Search indexing and SysMain. Start-menu search and prefetching degrade; documented and reversible. | RAM Engineer |
 | `feather-lowram-tasks` | Low-RAM only | Disable feedback, disk-diagnostic and CEIP tasks in addition to `feather-tasks`. | Scheduled Tasks Engineer |
+| `feather-ultra-services` | Ultra Low-RAM only | Disable `TrkWks`, `PcaSvc` and `DPS`. These are the only automatic, unprotected services that survived the ultra review; every other candidate was judged negligible or required. | Service Engineer |
 
 ## Upstream options that Feather11 improves (same ID)
 

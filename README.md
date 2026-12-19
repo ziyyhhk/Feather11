@@ -27,6 +27,7 @@ Windows Defender, the component store, recovery (WinRE) and the modern Windows
 | --- | --- | --- |
 | `feather11-balanced` | Recommended default | Debloat, ad/Copilot/Widgets suppression, web search off, telemetry reduction, background-app limits, activity-history off, reversible task disabling, shell delay trimming |
 | `feather11-low-ram` | For low-memory machines | Everything in Balanced plus Xbox/services removal, OneDrive sync off, Search indexing off and SysMain off (documented tradeoffs) |
+| `feather11-ultra-lowram` | Experimental for 2-4 GB machines | Everything in Low-RAM plus disabling `TrkWks`, `PcaSvc` and `DPS`. Real RAM figures are still NOT TESTED; see `feather/docs/RAM-BENCHMARKS.md` |
 
 Every recipe is a normal upstream `BuildRecipe`, so the WinUI app can load it
 with **Load recipe**, and the CLI can build it. No custom binary format.

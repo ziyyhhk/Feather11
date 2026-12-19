@@ -6,7 +6,7 @@ on:
       recipe:
         description: Feather recipe
         type: choice
-        options: [feather11-balanced, feather11-low-ram]
+        options: [feather11-balanced, feather11-low-ram, feather11-ultra-lowram]
         default: feather11-balanced
       keep_iso:
         description: Keep the ISO as an Actions artifact (uses multi-GB artifact storage)

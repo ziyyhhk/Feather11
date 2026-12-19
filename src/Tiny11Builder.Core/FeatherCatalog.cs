@@ -36,7 +36,9 @@ public static class FeatherCatalog
         new("feather-lowram-services", "Feather: disable Search indexing and SysMain",
             "Low-RAM profile only. Start-menu search still opens but local indexed results are degraded, and prefetching stops. Reversible from an elevated prompt."),
         new("feather-lowram-tasks", "Feather: disable extra background tasks",
-            "Low-RAM profile only. Disable feedback and disk-diagnostic tasks in addition to the balanced task set.")
+            "Low-RAM profile only. Disable feedback and disk-diagnostic tasks in addition to the balanced task set."),
+        new("feather-ultra-services", "Feather: disable residual optional services",
+            "Ultra Low-RAM only. Disable link tracking, the program compatibility assistant and the diagnostic policy service. Each is reversible and documented; no RAM effect is measured.")
     ];
 
     public static IReadOnlyList<TaskTarget> TaskTargets { get; } =
@@ -156,6 +158,11 @@ public static class FeatherCatalog
             case "feather-lowram-services":
                 Service("WSearch", 4);
                 Service("SysMain", 4);
+                break;
+            case "feather-ultra-services":
+                Service("TrkWks", 4);
+                Service("PcaSvc", 4);
+                Service("DPS", 4);
                 break;
         }
         return values;
