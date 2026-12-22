@@ -25,6 +25,21 @@ The v0.1.0 implementation (recipes, CLI, Rust WIM reader, PowerShell tooling,
 workflows, release) is preserved. No repository was recreated and no test was
 deleted.
 
+## How to build the Ultra Low-RAM recipe
+
+GitHub Actions: run **Feather11 Build** and choose `feather11-ultra-lowram`
+(the ISO is generated and verified on the runner; keep it only if your storage
+allows it).
+
+Windows host with enough disk:
+
+```powershell
+feather11 build --recipe feather\recipes\feather11-ultra-lowram.json `
+  --source D:\feather\source\Win11.iso --index <windows-11-pro-index> `
+  --workspace D:\feather\work --output D:\feather\out\Feather11-Ultra.iso `
+  --tools D:\feather\tools --report D:\feather\out\ultra-report.json
+```
+
 ## What the ultra profile adds
 
 On top of `feather11-low-ram`:

@@ -2,13 +2,17 @@ name: Feather11 Cleanup
 
 on:
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '17 3 * * 1'
   workflow_dispatch:
     inputs:
       keep:
-        description: Number of most recent artifacts to keep
+        description: Always keep at least the newest N artifacts
         required: false
-        default: '3'
+        default: '10'
+      max_age_days:
+        description: Delete older artifacts beyond the kept ones after N days
+        required: false
+        default: '7'
 
 permissions:
   contents: read
@@ -19,21 +23,25 @@ jobs:
     name: Prune old Actions artifacts
     runs-on: ubuntu-latest
     steps:
-      - name: Delete artifacts beyond the newest kept ones
+      - name: Delete old artifacts while keeping recent evidence
         env:
           GH_TOKEN: ${{ github.token }}
-          KEEP: ${{ inputs.keep || '3' }}
+          KEEP: ${{ inputs.keep || '10' }}
+          MAX_AGE_DAYS: ${{ inputs.max_age_days || '7' }}
         run: |
           set -euo pipefail
           if ! [[ "$KEEP" =~ ^[0-9]+$ ]]; then echo "keep must be a non-negative integer"; exit 1; fi
+          if ! [[ "$MAX_AGE_DAYS" =~ ^[0-9]+$ ]]; then echo "max_age_days must be a non-negative integer"; exit 1; fi
           KEEP=$((10#$KEEP))
           if [ "$KEEP" -lt 1 ]; then KEEP=1; fi
+          cutoff=$(date -u -d "$MAX_AGE_DAYS days ago" +%Y-%m-%dT%H:%M:%SZ)
+          echo "Keeping the newest $KEEP artifacts; deleting older ones beyond that after $cutoff."
           gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" \
             --jq '.artifacts[] | select(.name | test("^(Feather11-|Tiny11Builder-|test-results)")) | [.id, .created_at, .name] | @tsv' > artifacts.tsv
           total=$(wc -l < artifacts.tsv)
-          echo "Found $total prunable artifacts; keeping $KEEP."
-          if [ "$total" -le "$KEEP" ]; then exit 0; fi
-          sort -t$'\t' -k2,2r artifacts.tsv | tail -n +$((KEEP + 1)) | while IFS=$'\t' read -r id created name; do
+          echo "Found $total prunable artifacts."
+          if [ "$total" -le "$KEEP" ]; then echo "Nothing to prune."; exit 0; fi
+          sort -t$'\t' -k2,2r artifacts.tsv | tail -n +$((KEEP + 1)) | awk -F'\t' -v cutoff="$cutoff" '$2 < cutoff' | while IFS=$'\t' read -r id created name; do
             echo "Deleting artifact $id ($name, $created)"
             gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id" || echo "Could not delete $id"
           done
