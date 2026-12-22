@@ -111,10 +111,24 @@ Feather recipe.
 Offline only (see `RAM-BENCHMARKS.md` and the build reports):
 
 - v0.1.0 Balanced applied footprint: 14.19 GiB vs 14.84 GiB stock.
-- Provisioned apps 32 vs 47; automatic services 79 vs 81; `DiagTrack` disabled.
-- Verified policy values in the applied image.
-- Ultra Low-RAM offline audit: recorded in the ultra build report artifact
-  (`feather11-ultra-lowram` run in GitHub Actions).
+
+### Ultra Low-RAM offline audit (run `51071753768`)
+
+| Metric | Microsoft source | Feather11 Ultra |
+| --- | --- | --- |
+| ISO | 8,628.2 MiB (multi-edition) | **6,330,802,176 bytes (5.90 GiB)**, SHA-256 `6230B1E8503E5D65AB7AA42BA35FA2BFB61B1594F5135EFB8A93F2C7AD3FB084` |
+| Final install WIM | 8,155,984,950 bytes | **5,528,503,550 bytes** |
+| Applied installed footprint | 14.84 GiB | **14.04 GiB (-0.80 GiB, -5.4%)** |
+| Provisioned apps | 47 | **27** |
+| Services automatic / disabled | 81 / 15 | **75 / 28** |
+| Enabled features | 13 | 12 |
+| Startup entries | 2 Run + 1 folder | 2 Run + 1 folder |
+| `WinDefend` / `wuauserv` | - | **automatic / manual**, no Defender or Update restriction values |
+| Privacy policies | defaults | telemetry 0, background deny 2, activity feed 0, clipboard sync 0, Delivery Optimization peering 0, web search off, Edge background off, Copilot/Widgets off |
+| Idle RAM, committed memory, CPU, boot time | **NOT TESTED** | **NOT TESTED** |
+
+These are storage and configuration measurements. They do not prove lower RAM
+usage, and no RAM figure is claimed.
 
 These are storage/configuration measurements, not RAM.
 

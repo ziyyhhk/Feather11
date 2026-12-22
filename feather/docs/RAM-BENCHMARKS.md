@@ -63,7 +63,7 @@ The detailed procedure is in `VM-TESTING.md`; the Hyper-V automation is in
 | Boot time | NOT TESTED | NOT TESTED | NOT TESTED |
 | Startup processes | NOT TESTED | NOT TESTED | NOT TESTED |
 | Background processes | NOT TESTED | NOT TESTED | NOT TESTED |
-| Installed footprint | 14.84 GiB (offline apply) | 14.19 GiB (offline apply, v0.1.0) | NOT TESTED |
+| Installed footprint | 14.84 GiB (offline apply) | 14.19 GiB (offline apply) | 14.04 GiB (offline apply) |
 | Screenshots | NOT COLLECTED | NOT COLLECTED | NOT COLLECTED |
 
 The matrix is repeated per RAM size (2, 3, 4 and 8 GB). A pass at 8 GB says

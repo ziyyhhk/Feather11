@@ -1,5 +1,71 @@
 # Feather11 acceptance report
 
+## v0.2.0 - Low-RAM continuation
+
+Branch `feather11-lowram-v0.2.0`, based on the preserved `feather11` branch and
+the `v0.1.0` release. No v0.2.0 release is published because the RAM criteria
+are unproven.
+
+| Field | Value |
+| --- | --- |
+| Development branch | `feather11-lowram-v0.2.0` |
+| Ultra build | GitHub Actions `Feather11 Build` with `feather11-ultra-lowram` (run `51071753768`) |
+| Tests | `Feather11 Tests` on the branch: upstream .NET suite, Feather suite, Rust (`feather-wiminfo`, `feather-memreport`), PowerShell validation, DISM servicing smoke test, workflow YAML |
+| VM evidence | **NONE.** No Hyper-V host or self-hosted runner is available, and GitHub-hosted runners cannot run an interactive Windows desktop VM. |
+| RAM measurements | **NOT TESTED** |
+| Screenshots | **NOT COLLECTED** |
+
+### Criteria from the v0.2.0 brief
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| Existing v0.1.0 implementation preserved | **PASS** | `feather11` branch and `v0.1.0` release untouched; v0.2 work is additive on a new branch |
+| New Ultra Low-RAM recipe created | **PASS** | `feather/recipes/feather11-ultra-lowram.json` |
+| No destructive Core-style pruning | **PASS** | `Flavor: Regular`; guard and tests reject Core |
+| Windows Defender preserved | **PASS (offline)** | No Defender policy write; protected-service tests; VM unverified |
+| Windows Update preserved | **PASS (offline)** | No update restriction policy; `wuauserv` protected; VM unverified |
+| Windows Recovery preserved | **PASS (offline)** | WinRE not removed; Regular flavor only |
+| Essential drivers and services preserved | **PASS (offline)** | Protected-service and policy sweeps; no driver payload removal |
+| Build and validation workflows pass | **PASS** | `Feather11 Tests` and the ultra `Feather11 Build` run |
+| 2 GB VM install and boot tested | **NOT TESTED** | No VM host; see `VM-MATRIX.md` |
+| 3 GB VM install and boot tested | **NOT TESTED** | Same |
+| 4 GB VM install and boot tested | **NOT TESTED** | Same |
+| Idle RAM measured | **NOT TESTED** | `RAM-BENCHMARKS.md` records NOT TESTED |
+| Committed memory measured | **NOT TESTED** | Same |
+| CPU idle usage measured | **NOT TESTED** | Same |
+| Stock Windows 11 comparison completed | **PARTIAL** | Offline image audit comparison exists; the RAM comparison is NOT TESTED |
+| Real screenshots collected | **NOT COLLECTED** | No booted VM; never fabricated |
+| No fabricated measurements | **PASS** | Every RAM cell is NOT TESTED |
+| Documentation updated | **PASS** | `LOW-RAM-REPORT.md`, `RAM-BENCHMARKS.md`, `VM-MATRIX.md`, `VM-TESTING.md`, this report |
+| Existing branch and release remain intact | **PASS** | `feather11` and `v0.1.0` were not modified |
+
+### Ultra offline result (run `51071753768`)
+
+- ISO **6,330,802,176 bytes (5.90 GiB)**, SHA-256 `6230B1E8503E5D65AB7AA42BA35FA2BFB61B1594F5135EFB8A93F2C7AD3FB084`, Windows 11 Pro, boot files present.
+- Applied footprint **14.04 GiB vs 14.84 GiB** stock (**-0.80 GiB, -5.4%**).
+- Provisioned apps **27 vs 47**; automatic services **75 vs 81**; disabled services **28 vs 15**.
+- `WinDefend` automatic and `wuauserv` manual; no Defender or Windows Update restriction values.
+- Idle RAM, committed memory, CPU, boot time and screenshots: **NOT TESTED**.
+
+### Why the VM criteria are not met
+
+- GitHub-hosted runners are virtual machines without a usable nested
+  virtualization path for an interactive Windows desktop guest.
+- No self-hosted Hyper-V runner is configured, and the development machine must
+  not host multi-GB VMs.
+- `feather/scripts/Invoke-FeatherVmMatrix.ps1`,
+  `feather/scripts/Get-FeatherVmScreenshot.ps1` and
+  `.github/workflows/vm-test.yml` implement the reproducible 2/3/4/8 GB matrix
+  and console screenshot capture. Attaching a Hyper-V runner is the only
+  missing piece to produce the evidence.
+- Windows Setup enforces Microsoft's documented 4 GB minimum, so 2/3 GB runs
+  need test media with the upstream `hardware-bypass` option, which no shipped
+  Feather recipe selects.
+
+---
+
+## v0.1.0 - original release
+
 This report records what was actually built, measured and not measured. It
 never turns a target into a result.
 
