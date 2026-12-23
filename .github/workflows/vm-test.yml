@@ -91,7 +91,7 @@ jobs:
           path: |
             D:\feather-vm\matrix\**\vm-matrix.json
             D:\feather-vm\matrix\**\screenshots\*.png
-            D:\feather-vm\matrix\**\guest-report.json
+            D:\feather-vm\matrix\**\measure-*.json
           if-no-files-found: warn
           retention-days: 30
 
@@ -105,4 +105,8 @@ jobs:
             Get-VM -Name 'Feather11-*' -ErrorAction SilentlyContinue |
               Remove-VM -Force -ErrorAction SilentlyContinue
           }
-          Remove-Item -LiteralPath D:\feather-vm -Recurse -Force -ErrorAction SilentlyContinue
+          if ('${{ inputs.keep_vms }}' -ne 'true') {
+            Remove-Item -LiteralPath D:\feather-vm -Recurse -Force -ErrorAction SilentlyContinue
+          } else {
+            Write-Host 'keep_vms=true: VM disks and evidence under D:\feather-vm are kept.'
+          }

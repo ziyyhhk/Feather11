@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Boots a Feather11 ISO in QEMU on Windows, captures the guest display and
@@ -133,7 +133,7 @@ $script:Levels = [ordered]@{}
 $script:Failed = $false
 
 $script:CpuNote = ''
-$script:HardwareCheckNote = "No TPM and no Secure Boot are attached. A stock Windows 11 ISO will stop at 'This PC can't run Windows 11'; Feather11/Tiny11 images carry the hardware-check bypass. This script does not modify the ISO."
+$script:HardwareCheckNote = "No TPM and no Secure Boot are attached. A stock Windows 11 ISO will stop at 'This PC can't run Windows 11'; Feather11 shipped recipes do NOT include the hardware-check bypass, so they stop there too unless you build test media with the upstream hardware-bypass option. This script does not modify the ISO."
 
 # --- Helpers ----------------------------------------------------------------
 

@@ -115,14 +115,21 @@ jobs:
         id: qemu
         shell: pwsh
         timeout-minutes: 200
+        env:
+          RAM_MB: ${{ inputs.ram_mb }}
+          TIMEOUT_MINUTES: ${{ inputs.timeout_minutes }}
+          QEMU_MODE: ${{ inputs.mode }}
         run: |
+          if ($env:RAM_MB -notmatch '^[0-9]+$') { throw 'ram_mb must be numeric.' }
+          if ($env:TIMEOUT_MINUTES -notmatch '^[0-9]+$') { throw 'timeout_minutes must be numeric.' }
+          if ($env:QEMU_MODE -notin @('boot', 'install')) { throw 'mode must be boot or install.' }
           & .\feather\qemu\run-qemu-test.ps1 `
             -IsoPath $env:FEATHER_ISO `
-            -RamMb ${{ inputs.ram_mb }} `
+            -RamMb $env:RAM_MB `
             -Cpus 4 `
             -DiskGb 64 `
-            -TimeoutMinutes ${{ inputs.timeout_minutes }} `
-            -Mode ${{ inputs.mode }} `
+            -TimeoutMinutes $env:TIMEOUT_MINUTES `
+            -Mode $env:QEMU_MODE `
             -OutputDir (Join-Path $env:FEATHER_ROOT 'evidence') `
             -ScreenshotIntervalSeconds 120 `
             -Accel auto
@@ -152,7 +159,7 @@ jobs:
           name: Feather11-v0.3.0-QEMU-${{ inputs.mode }}-${{ inputs.ram_mb }}MB-${{ github.run_number }}
           path: |
             D:\feather-qemu\evidence\qemu-run.json
-            D:\feather-qemu\evidence\screenshots\*.png
+            D:\feather-qemu\evidence\*.png
             D:\feather-qemu\evidence\*.log
           if-no-files-found: warn
           retention-days: 30

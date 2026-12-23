@@ -1,4 +1,4 @@
-name: Feather11 Tests
+﻿name: Feather11 Tests
 
 on:
   push:
@@ -39,6 +39,8 @@ jobs:
       - name: cargo test (feather-memreport)
         run: cargo test --manifest-path feather/tools/feather-memreport/Cargo.toml
         working-directory: ${{ github.workspace }}
+      - name: bash syntax check (QEMU harness)
+        run: bash -n feather/qemu/run-qemu-test.sh
       - name: cargo test (feather-evidence)
         run: cargo test --manifest-path feather/tools/feather-evidence/Cargo.toml
         working-directory: ${{ github.workspace }}
