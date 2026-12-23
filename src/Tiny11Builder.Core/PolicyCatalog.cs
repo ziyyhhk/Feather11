@@ -78,6 +78,9 @@ public static class PolicyCatalog
                     Machine(@"Policies\Microsoft\Edge", name, 0);
                 Machine(@"Policies\Microsoft\Edge", "StartupBoostEnabled", 0);
                 Machine(@"Policies\Microsoft\Edge", "BackgroundModeEnabled", 0);
+                Machine(@"Policies\Microsoft\Edge", "MetricsReportingEnabled", 0);
+                Machine(@"Policies\Microsoft\Edge", "SendSiteInfoToImproveServices", 0);
+                Machine(@"Policies\Microsoft\Edge", "PersonalizationReportingEnabled", 0);
                 break;
             case "oobe":
                 Machine(@"Policies\Microsoft\Windows\OOBE", "DisablePrivacyExperience", 1);

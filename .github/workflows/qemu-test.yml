@@ -1,0 +1,163 @@
+name: Feather11 QEMU Boot Test
+
+# Real QEMU experiment on a GitHub-hosted Windows runner.
+# KVM/WHPX is usually unavailable there, so QEMU runs in TCG software
+# emulation. The workflow records exactly what happened (screenshots, timings,
+# levels PASS/FAIL/BLOCKED/NOT TESTED) and never claims a desktop that was not
+# observed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Boot level
+        type: choice
+        options: [boot, install]
+        default: boot
+      ram_mb:
+        description: Guest RAM in MB
+        type: string
+        default: '4096'
+      timeout_minutes:
+        description: QEMU wall-clock timeout
+        type: string
+        default: '120'
+      source:
+        description: Where the ISO comes from
+        type: choice
+        options: [microsoft, artifact]
+        default: microsoft
+      artifact_name:
+        description: ISO artifact name when source=artifact
+        type: string
+        default: ''
+      run_id:
+        description: Workflow run id when source=artifact
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  FEATHER_ROOT: D:\feather-qemu
+
+jobs:
+  qemu:
+    name: QEMU TCG boot experiment
+    runs-on: windows-2025
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build the CLI and prepare workspace
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path $env:FEATHER_ROOT | Out-Null
+          dotnet build src\Feather11.Cli\Feather11.Cli.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'The CLI did not build.' }
+          $cli = (Resolve-Path 'src\Feather11.Cli\bin\Release\net8.0-windows\feather11.exe').Path
+          "FEATHER_CLI=$cli" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Acquire the ISO
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          SOURCE_ISO_URL: ${{ secrets.SOURCE_ISO_URL }}
+          SOURCE_ISO_SHA256: ${{ secrets.SOURCE_ISO_SHA256 }}
+          RUN_ID: ${{ inputs.run_id }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+          SOURCE_KIND: ${{ inputs.source }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $isoDir = Join-Path $env:FEATHER_ROOT 'iso'
+          New-Item -ItemType Directory -Force -Path $isoDir | Out-Null
+          if ($env:SOURCE_KIND -eq 'artifact') {
+            if ($env:RUN_ID -notmatch '^[0-9]+$') { throw 'run_id must be numeric.' }
+            if ($env:ARTIFACT_NAME -notmatch '^[A-Za-z0-9._-]+$') { throw 'artifact_name contains unsupported characters.' }
+            gh run download $env:RUN_ID --name $env:ARTIFACT_NAME --dir $isoDir
+            if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed.' }
+          } elseif ($env:SOURCE_ISO_URL) {
+            $arguments = @('download', '--url', $env:SOURCE_ISO_URL, '--directory', $isoDir)
+            if ($env:SOURCE_ISO_SHA256) { $arguments += @('--sha256', $env:SOURCE_ISO_SHA256) }
+            & $env:FEATHER_CLI @arguments
+            if ($LASTEXITCODE -ne 0) { throw 'SOURCE ACQUISITION FAILED.' }
+          } else {
+            & $env:FEATHER_CLI download --arch x64 --directory $isoDir
+            if ($LASTEXITCODE -ne 0) { throw 'SOURCE ACQUISITION FAILED.' }
+          }
+          $iso = Get-ChildItem -LiteralPath $isoDir -Recurse -Filter *.iso | Select-Object -First 1
+          if (-not $iso) { throw 'No ISO available.' }
+          "FEATHER_ISO=$($iso.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "ISO: $($iso.FullName) ($([math]::Round($iso.Length / 1GB, 2)) GiB)"
+
+      - name: Install QEMU
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (Get-Command qemu-system-x86_64 -ErrorAction SilentlyContinue) { Write-Host 'QEMU already present.'; exit 0 }
+          choco install qemu -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'QEMU installation failed.' }
+          $qemu = Get-ChildItem 'C:\Program Files\qemu' -Filter qemu-system-x86_64.exe -Recurse | Select-Object -First 1
+          if (-not $qemu) { throw 'QEMU binary not found after installation.' }
+          "PATH=$($qemu.DirectoryName);$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Run QEMU boot experiment
+        id: qemu
+        shell: pwsh
+        timeout-minutes: 200
+        run: |
+          & .\feather\qemu\run-qemu-test.ps1 `
+            -IsoPath $env:FEATHER_ISO `
+            -RamMb ${{ inputs.ram_mb }} `
+            -Cpus 4 `
+            -DiskGb 64 `
+            -TimeoutMinutes ${{ inputs.timeout_minutes }} `
+            -Mode ${{ inputs.mode }} `
+            -OutputDir (Join-Path $env:FEATHER_ROOT 'evidence') `
+            -ScreenshotIntervalSeconds 120 `
+            -Accel auto
+          "QEMU_EXIT=$LASTEXITCODE" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw "QEMU experiment failed with exit code $LASTEXITCODE." }
+
+      - name: Summarize
+        if: always()
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:FEATHER_ROOT 'evidence\qemu-run.json'
+          if (-not (Test-Path $path)) {
+            'QEMU produced no report.' | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+            return
+          }
+          $report = Get-Content $path -Raw | ConvertFrom-Json
+          $lines = @('# Feather11 QEMU boot test', '', "- Accelerator: $($report.accelerator)", "- Guest RAM: $($report.guest.ramMb) MB, CPUs $($report.guest.cpus)", "- Screenshots: $(@($report.screenshots).Count)", '')
+          $lines += '| Level | Status |'
+          $lines += '| --- | --- |'
+          foreach ($level in $report.levels.PSObject.Properties) { $lines += "| $($level.Name) | $($level.Value) |" }
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+
+      - name: Upload QEMU evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Feather11-v0.3.0-QEMU-${{ inputs.mode }}-${{ inputs.ram_mb }}MB-${{ github.run_number }}
+          path: |
+            D:\feather-qemu\evidence\qemu-run.json
+            D:\feather-qemu\evidence\screenshots\*.png
+            D:\feather-qemu\evidence\*.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Clean up runner
+        if: always()
+        shell: pwsh
+        run: Remove-Item -LiteralPath 'D:\feather-qemu' -Recurse -Force -ErrorAction SilentlyContinue

@@ -157,6 +157,22 @@ public sealed class FeatherCatalogTests
         Assert.Contains("feather-deny-background-apps", ultra.SelectedOptions);
         Assert.Contains("feather-ultra-services", ultra.SelectedOptions);
         Assert.DoesNotContain("feather-ultra-services", lowRam.SelectedOptions);
+        var gamingBalanced = BuildRecipe.Read(Path.Combine(RepositoryRoot(), "feather", "recipes", "feather11-gaming-balanced.json"));
+        var gamingLowRam = BuildRecipe.Read(Path.Combine(RepositoryRoot(), "feather", "recipes", "feather11-gaming-low-ram.json"));
+        var privacy = BuildRecipe.Read(Path.Combine(RepositoryRoot(), "feather", "recipes", "feather11-privacy-hardened.json"));
+        Assert.Contains("feather-gaming-tuned", gamingBalanced.SelectedOptions);
+        Assert.Contains("feather-gaming-tuned", gamingLowRam.SelectedOptions);
+        Assert.Contains("feather-lowram-services", gamingLowRam.SelectedOptions);
+        foreach (var gaming in new[] { gamingBalanced, gamingLowRam })
+        {
+            Assert.DoesNotContain("xbox", gaming.SelectedOptions);
+            Assert.DoesNotContain("edge-files", gaming.SelectedOptions);
+            Assert.DoesNotContain("feather-deny-background-apps", gaming.SelectedOptions);
+            Assert.False(gaming.OmitNetFx3SetupPayload);
+        }
+        Assert.Contains("feather-privacy-hardened", privacy.SelectedOptions);
+        Assert.DoesNotContain("feather-lowram-services", privacy.SelectedOptions);
+        Assert.DoesNotContain("feather-deny-background-apps", privacy.SelectedOptions);
     }
 
     [Theory]

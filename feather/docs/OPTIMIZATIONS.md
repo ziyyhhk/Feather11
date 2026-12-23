@@ -23,6 +23,8 @@ a booted VM (`VM-TESTING.md`). CI measures only what can be measured offline
 | `feather-lowram-services` | no | yes | Search indexing (`WSearch`) and `SysMain` disabled |
 | `feather-lowram-tasks` | no | yes | Feedback and disk-diagnostic tasks disabled |
 | `feather-ultra-services` | no | no (Ultra only) | `TrkWks`, `PcaSvc` and `DPS` disabled |
+| `feather-gaming-tuned` | no | no | Game Mode on, Game Bar tips off, background recording off; Xbox stack kept |
+| `feather-privacy-hardened` | no | no | Location, input personalization, speech model updates, sensitive app permissions, setting sync, Start recommendations, Edge sync/cookies and OneSettings off |
 
 Additionally the recipes select upstream options that remove promotional and
 optional apps, suppress ads/Copilot/Widgets, turn off web search while keeping

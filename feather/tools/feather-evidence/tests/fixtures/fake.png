@@ -1,0 +1,7 @@
+This file is named fake.png but it is plain text.
+
+It exists so feather-evidence can prove that a .png extension is not
+evidence: the validator must check the PNG signature (89 50 4E 47 0D 0A 1A 0A)
+and reject this file even though it is larger than 100 bytes.
+
+A screenshot that cannot be decoded is not a screenshot.

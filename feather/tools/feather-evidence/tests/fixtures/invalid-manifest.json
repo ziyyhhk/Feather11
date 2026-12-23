@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 2,
+  "project": "",
+  "version": "v0.3.0",
+  "commit": "abc123",
+  "runId": "run-51071753768",
+  "iso": {
+    "path": "/absolute/feather11.iso",
+    "sha256": "not-a-sha256",
+    "bytes": -5
+  },
+  "levels": [
+    { "level": 0, "status": "PASS", "evidence": [] },
+    { "level": 9, "status": "MAYBE", "evidence": ["../escape.txt"] },
+    { "level": 1, "status": "FAIL", "evidence": [], "note": "" },
+    { "level": 1, "status": "PASS", "evidence": ["does-not-exist.bin"] }
+  ],
+  "screenshots": [
+    {
+      "path": "../fake.png",
+      "capturedAt": "",
+      "width": 0,
+      "height": 0,
+      "ramMb": 0
+    }
+  ],
+  "benchmarks": ["../escape.json", "missing.json"]
+}

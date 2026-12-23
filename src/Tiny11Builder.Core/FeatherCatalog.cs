@@ -38,7 +38,11 @@ public static class FeatherCatalog
         new("feather-lowram-tasks", "Feather: disable extra background tasks",
             "Low-RAM profile only. Disable feedback and disk-diagnostic tasks in addition to the balanced task set."),
         new("feather-ultra-services", "Feather: disable residual optional services",
-            "Ultra Low-RAM only. Disable link tracking, the program compatibility assistant and the diagnostic policy service. Each is reversible and documented; no RAM effect is measured.")
+            "Ultra Low-RAM only. Disable link tracking, the program compatibility assistant and the diagnostic policy service. Each is reversible and documented; no RAM effect is measured."),
+        new("feather-gaming-tuned", "Feather: tune gaming background behavior",
+            "Ensure Game Mode is on, hide Game Bar startup tips and turn off background recording. Game Bar, Xbox services, DirectX and Gaming Services are kept."),
+        new("feather-privacy-hardened", "Feather: hardened privacy profile",
+            "Opt-in profile: turn off location and its provider, online speech/input personalization, speech model downloads, app access to sensitive data, setting sync, Start recommendations, Windows tips, Edge sync/suggestions/third-party cookies and OneSettings downloads. Reversible; see the privacy report.")
     ];
 
     public static IReadOnlyList<TaskTarget> TaskTargets { get; } =
@@ -60,7 +64,15 @@ public static class FeatherCatalog
         new("feather-lowram-tasks", @"Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload",
             "Feedback Hub scenario download"),
         new("feather-lowram-tasks", @"Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector",
-            "Disk diagnostic telemetry")
+            "Disk diagnostic telemetry"),
+        new("feather-tasks", @"Microsoft\Windows\Application Experience\PcaPatchDbTask",
+            "Program Compatibility Assistant database patching"),
+        new("feather-tasks", @"Microsoft\Windows\Application Experience\StartupAppTask",
+            "Startup-app inventory scan"),
+        new("feather-tasks", @"Microsoft\Windows\Application Experience\AitAgent",
+            "Legacy Application Impact Telemetry agent"),
+        new("feather-tasks", @"Microsoft\Windows\Device Information\Device",
+            "Device census inventory feeding diagnostic data")
     ];
 
     /// <summary>Services Feather11 must never disable: security, servicing, recovery, networking, audio, input, notifications and core boot. This is a minimum guard, not an exhaustive definition of protected.</summary>
@@ -123,6 +135,8 @@ public static class FeatherCatalog
                 Machine(@"Policies\Microsoft\Windows\AppCompat", "AITEnable", 0);
                 Machine(@"Policies\Microsoft\Windows\AppCompat", "DisableInventory", 1);
                 Machine(@"Policies\Microsoft\Windows\AppCompat", "DisableUAR", 1);
+                Machine(@"Policies\Microsoft\Windows\DataCollection", "LimitDiagnosticLogCollection", 1);
+                Machine(@"Policies\Microsoft\Windows\DataCollection", "LimitDumpCollection", 1);
                 Service("DiagTrack", 4);
                 break;
             case "feather-background-apps":
@@ -163,6 +177,35 @@ public static class FeatherCatalog
                 Service("TrkWks", 4);
                 Service("PcaSvc", 4);
                 Service("DPS", 4);
+                break;
+            case "feather-gaming-tuned":
+                User(@"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1);
+                User(@"Software\Microsoft\GameBar", "ShowStartupPanel", 0);
+                Machine(@"Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0);
+                User(@"System\GameConfigStore", "GameDVR_Enabled", 0);
+                break;
+            case "feather-privacy-hardened":
+                Machine(@"Policies\Microsoft\Windows\DataCollection", "DisableOneSettingsDownloads", 1);
+                Machine(@"Policies\Microsoft\Windows\LocationAndSensors", "DisableLocation", 1);
+                Machine(@"Policies\Microsoft\Windows\LocationAndSensors", "DisableLocationScripting", 1);
+                Machine(@"Policies\Microsoft\Windows\LocationAndSensors", "DisableWindowsLocationProvider", 1);
+                Machine(@"Policies\Microsoft\InputPersonalization", "AllowInputPersonalization", 0);
+                Machine(@"Policies\Microsoft\Speech", "AllowSpeechModelUpdate", 0);
+                foreach (var capability in new[]
+                         {
+                             "LetAppsAccessLocation", "LetAppsAccessContacts", "LetAppsAccessCalendar", "LetAppsAccessEmail",
+                             "LetAppsAccessMessaging", "LetAppsAccessPhone", "LetAppsAccessCallHistory",
+                             "LetAppsAccessAccountInfo", "LetAppsGetDiagnosticInfo"
+                         })
+                    Machine(@"Policies\Microsoft\Windows\AppPrivacy", capability, 2);
+                Machine(@"Policies\Microsoft\Windows\SettingSync", "DisableSettingSync", 2);
+                Machine(@"Policies\Microsoft\Windows\SettingSync", "DisableSettingSyncUserOverride", 1);
+                Machine(@"Policies\Microsoft\Windows\CloudContent", "DisableSoftLanding", 1);
+                Machine(@"Policies\Microsoft\Windows\Explorer", "HideRecommendedSection", 1);
+                Machine(@"Policies\Microsoft\Edge", "SyncDisabled", 1);
+                Machine(@"Policies\Microsoft\Edge", "SearchSuggestEnabled", 0);
+                Machine(@"Policies\Microsoft\Edge", "BlockThirdPartyCookies", 1);
                 break;
         }
         return values;

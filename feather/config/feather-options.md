@@ -19,6 +19,8 @@ stable, lower-case and unique.
 | `feather-lowram-services` | Low-RAM only | Disable Search indexing and SysMain. Start-menu search and prefetching degrade; documented and reversible. | RAM Engineer |
 | `feather-lowram-tasks` | Low-RAM only | Disable feedback, disk-diagnostic and CEIP tasks in addition to `feather-tasks`. | Scheduled Tasks Engineer |
 | `feather-ultra-services` | Ultra Low-RAM only | Disable `TrkWks`, `PcaSvc` and `DPS`. These are the only automatic, unprotected services that survived the ultra review; every other candidate was judged negligible or required. | Service Engineer |
+| `feather-gaming-tuned` | Gaming profiles | Ensure Game Mode, hide Game Bar tips and turn off background recording while keeping the Xbox stack, DirectX and Gaming Services. | Gaming Engineer |
+| `feather-privacy-hardened` | Privacy-Hardened only | Opt-in set: location off, input personalization and speech model updates off, sensitive app-permission denies, setting sync off, Start recommendations and Windows tips off, Edge sync/suggestions/third-party cookies off, OneSettings downloads off. | Privacy Engineer |
 
 ## Upstream options that Feather11 improves (same ID)
 

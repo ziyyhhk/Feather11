@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "project": "Feather11",
+  "version": "v0.3.0",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "runId": "51071753768",
+  "iso": {
+    "path": "feather11-ultra.iso",
+    "sha256": "6230b1e8503e5d65ab7aa42ba35fa2bfb61b1594f5135efb8a93f2c7ad3fb084",
+    "bytes": 6330802176
+  },
+  "levels": [
+    { "level": 1, "status": "PASS", "evidence": [], "note": "Desktop reached; no screenshot was captured." },
+    { "level": 2, "status": "PASS", "evidence": ["not-captured.txt"], "note": "Idle RAM measured at 512 MB." }
+  ],
+  "screenshots": [],
+  "benchmarks": []
+}
