@@ -1,0 +1,426 @@
+name: Feather11 QEMU Install Test
+
+# TEST-ONLY unattended install of a Feather11 ISO in a disposable QEMU VM on a
+# GitHub-hosted Windows runner. Hosted runners normally have no nested
+# virtualization, so QEMU runs in TCG software emulation and may never finish
+# Windows Setup within the timeout. This workflow records what actually
+# happened (screenshots, OCR text, timings) and reports every stage as
+# PASS / FAIL / BLOCKED / NOT TESTED. It never claims a desktop that was not
+# observed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      recipe:
+        description: Feather recipe
+        type: choice
+        options: [feather11-balanced, feather11-low-ram, feather11-ultra-lowram, feather11-gaming-balanced, feather11-gaming-low-ram, feather11-privacy-hardened]
+        default: feather11-balanced
+      timeout_minutes:
+        description: QEMU wall-clock timeout in minutes
+        type: string
+        default: '180'
+      ram_mb:
+        description: Guest RAM in MB
+        type: string
+        default: '4096'
+      source:
+        description: Where the Windows source ISO comes from
+        type: choice
+        options: [microsoft, artifact]
+        default: microsoft
+      artifact_name:
+        description: ISO artifact name when source=artifact
+        type: string
+        default: ''
+      run_id:
+        description: Workflow run id when source=artifact
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: feather-qemu-install-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  FEATHER_ROOT: D:\feather
+  FEATHER_RECIPE: ${{ inputs.recipe || 'feather11-balanced' }}
+
+jobs:
+  qemu-install:
+    name: QEMU unattended install
+    runs-on: windows-2025
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build the Feather CLI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path $env:FEATHER_ROOT | Out-Null
+          dotnet build src\Feather11.Cli\Feather11.Cli.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'The Feather CLI did not build.' }
+          $cli = (Resolve-Path 'src\Feather11.Cli\bin\Release\net8.0-windows\feather11.exe').Path
+          "FEATHER_CLI=$cli" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Acquire the Windows source ISO
+        id: acquire
+        shell: pwsh
+        timeout-minutes: 45
+        env:
+          SOURCE_ISO_URL: ${{ secrets.SOURCE_ISO_URL }}
+          SOURCE_ISO_SHA256: ${{ secrets.SOURCE_ISO_SHA256 }}
+          SOURCE_KIND: ${{ inputs.source }}
+          RUN_ID: ${{ inputs.run_id }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sourceDir = Join-Path $env:FEATHER_ROOT 'source'
+          New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
+          if ($env:SOURCE_KIND -eq 'artifact') {
+            if ($env:RUN_ID -notmatch '^[0-9]+$') { throw 'run_id must be numeric when source=artifact.' }
+            if ($env:ARTIFACT_NAME -notmatch '^[A-Za-z0-9._-]+$') { throw 'artifact_name contains unsupported characters.' }
+            gh run download $env:RUN_ID --name $env:ARTIFACT_NAME --dir $sourceDir
+            if ($LASTEXITCODE -ne 0) { throw 'SOURCE ACQUISITION FAILED: artifact download failed.' }
+          } elseif ($env:SOURCE_ISO_URL) {
+            Write-Host 'Using the SOURCE_ISO_URL repository secret.'
+            $arguments = @('download', '--url', $env:SOURCE_ISO_URL, '--directory', $sourceDir)
+            if ($env:SOURCE_ISO_SHA256) { $arguments += @('--sha256', $env:SOURCE_ISO_SHA256) }
+            & $env:FEATHER_CLI @arguments
+            if ($LASTEXITCODE -ne 0) { throw 'SOURCE ACQUISITION FAILED.' }
+          } else {
+            Write-Host 'Resolving the current Windows 11 ISO from Microsoft.'
+            & $env:FEATHER_CLI download --arch x64 --directory $sourceDir
+            if ($LASTEXITCODE -ne 0) { throw 'SOURCE ACQUISITION FAILED.' }
+          }
+          $iso = Get-ChildItem -LiteralPath $sourceDir -Recurse -Filter *.iso | Select-Object -First 1
+          if (-not $iso) { throw 'SOURCE ACQUISITION FAILED: no ISO was produced.' }
+          Write-Host "Source image acquired: $($iso.Name) ($([math]::Round($iso.Length / 1GB, 2)) GiB)"
+          "FEATHER_SOURCE_ISO=$($iso.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Inspect the source and choose Windows 11 Pro
+        id: edition
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $json = & $env:FEATHER_CLI inspect --source $env:FEATHER_SOURCE_ISO --json
+          if ($LASTEXITCODE -ne 0) { throw 'Image inspection failed.' }
+          $images = $json | ConvertFrom-Json
+          $image = $images | Where-Object { $_.Edition -eq 'Professional' } | Select-Object -First 1
+          if (-not $image) { throw 'The source has no Windows 11 Professional image.' }
+          Write-Host "Selected index $($image.Index): $($image.Name) ($($image.Edition), build $($image.Version.Build))"
+          "FEATHER_IMAGE_INDEX=$($image.Index)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build the Feather11 ISO
+        id: build
+        shell: pwsh
+        timeout-minutes: 240
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $recipe = "feather\recipes\$env:FEATHER_RECIPE.json"
+          if (-not (Test-Path -LiteralPath $recipe)) { throw "Recipe not found: $recipe" }
+          $out = Join-Path $env:FEATHER_ROOT 'out'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          & $env:FEATHER_CLI build `
+            --recipe $recipe `
+            --source $env:FEATHER_SOURCE_ISO `
+            --index $env:FEATHER_IMAGE_INDEX `
+            --workspace (Join-Path $env:FEATHER_ROOT 'work') `
+            --output (Join-Path $out 'Feather11.iso') `
+            --tools (Join-Path $env:FEATHER_ROOT 'tools') `
+            --report (Join-Path $out 'build-report.json') `
+            --turbo
+          if ($LASTEXITCODE -ne 0) { throw 'THE BUILD FAILED.' }
+
+      - name: Prepare the unattended test media
+        id: media
+        shell: pwsh
+        timeout-minutes: 60
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iso = Join-Path $env:FEATHER_ROOT 'out\Feather11.iso'
+          if (-not (Test-Path -LiteralPath $iso)) { throw "Feather11.iso not found at $iso." }
+          $media = Join-Path $env:FEATHER_ROOT 'test-media'
+          if (Test-Path -LiteralPath $media) { Remove-Item -LiteralPath $media -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $media | Out-Null
+          $mounted = $false
+          try {
+            Mount-DiskImage -ImagePath $iso | Out-Null
+            $mounted = $true
+            $drive = $null
+            for ($attempt = 0; $attempt -lt 10 -and -not $drive; $attempt++) {
+              $drive = (Get-DiskImage -ImagePath $iso | Get-Volume).DriveLetter
+              if (-not $drive) { Start-Sleep -Seconds 2 }
+            }
+            if (-not $drive) { throw 'The mounted Feather11 ISO has no drive letter.' }
+            Write-Host "Feather11 ISO mounted on ${drive}:"
+            # Robocopy is long-path aware, so the deep Windows media tree copies
+            # without hitting the 260 character limit. /A-:R clears the read-only
+            # attribute CDFS gives every file, so autounattend.xml can be replaced.
+            robocopy "${drive}:\" $media /E /A-:R /R:2 /W:2 /NFL /NDL /NP
+            $robocopyExit = $LASTEXITCODE
+            if ($robocopyExit -ge 8) { throw "robocopy failed with exit code $robocopyExit." }
+            Write-Host "Media copied (robocopy exit $robocopyExit)."
+          } finally {
+            if ($mounted) { Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null }
+          }
+          $answerFile = Join-Path $media 'autounattend.xml'
+          if (Test-Path -LiteralPath $answerFile) { Set-ItemProperty -LiteralPath $answerFile -Name IsReadOnly -Value $false }
+          Copy-Item -LiteralPath 'feather\qemu\autounattend-test.xml' -Destination $answerFile -Force
+          $featherDir = Join-Path $media 'feather'
+          New-Item -ItemType Directory -Force -Path $featherDir | Out-Null
+          Copy-Item -LiteralPath 'feather\scripts\Measure-FeatherVM.ps1' -Destination (Join-Path $featherDir 'Measure-FeatherVM.ps1') -Force
+          if (-not (Test-Path -LiteralPath (Join-Path $media 'boot\etfsboot.com'))) { throw 'boot\etfsboot.com is missing from the test media.' }
+          if (-not (Test-Path -LiteralPath (Join-Path $media 'efi\microsoft\boot\efisys.bin'))) { throw 'efi\microsoft\boot\efisys.bin is missing from the test media.' }
+          Write-Host 'autounattend.xml and feather\Measure-FeatherVM.ps1 are in place.'
+
+      - name: Rebuild the test ISO with the unattended answer file
+        id: rebuild
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:FEATHER_ROOT 'tools'
+          $toolOutput = @(& $env:FEATHER_CLI tools --directory $tools)
+          if ($LASTEXITCODE -ne 0) { throw 'feather11 tools failed.' }
+          $oscdimg = $toolOutput | Where-Object { $_ -match 'oscdimg\.exe' } | Select-Object -Last 1
+          if ($oscdimg) { $oscdimg = $oscdimg.Trim() }
+          if (-not $oscdimg -or -not (Test-Path -LiteralPath $oscdimg)) { throw "oscdimg.exe was not located. Output: $($toolOutput -join ' | ')" }
+          Write-Host "oscdimg: $oscdimg"
+          $media = Join-Path $env:FEATHER_ROOT 'test-media'
+          $expected = (Get-FileHash -LiteralPath 'feather\qemu\autounattend-test.xml' -Algorithm SHA256).Hash
+          $actual = (Get-FileHash -LiteralPath (Join-Path $media 'autounattend.xml') -Algorithm SHA256).Hash
+          if ($expected -ne $actual) { throw 'The autounattend.xml in the test media is not the test answer file.' }
+          $testIso = Join-Path $env:FEATHER_ROOT 'out\Feather11-test.iso'
+          if (Test-Path -LiteralPath $testIso) { Remove-Item -LiteralPath $testIso -Force }
+          $bootData = "-bootdata:2#p0,e,b$media\boot\etfsboot.com#pEF,e,b$media\efi\microsoft\boot\efisys.bin"
+          & $oscdimg -m -o -u2 -udfver102 $bootData $media $testIso
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $testIso)) { throw 'oscdimg did not produce Feather11-test.iso.' }
+          Write-Host "Test ISO: $testIso ($([math]::Round((Get-Item -LiteralPath $testIso).Length / 1MB, 1)) MiB)"
+
+      - name: Install QEMU
+        id: qemu-setup
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command qemu-system-x86_64 -ErrorAction SilentlyContinue)) {
+            choco install qemu -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'QEMU installation failed.' }
+          }
+          $qemu = Get-ChildItem 'C:\Program Files\qemu' -Filter qemu-system-x86_64.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $qemu) { throw 'QEMU binary not found after installation.' }
+          "PATH=$($qemu.DirectoryName);$env:PATH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Run the QEMU unattended install
+        id: qemu
+        shell: pwsh
+        # The harness exits non-zero only on a harness failure; the evidence and
+        # the later steps must still run, so the failure is recorded, not fatal.
+        continue-on-error: true
+        env:
+          RAM_MB: ${{ inputs.ram_mb }}
+          TIMEOUT_MINUTES: ${{ inputs.timeout_minutes }}
+        run: |
+          if ($env:RAM_MB -notmatch '^[0-9]+$') { throw 'ram_mb must be numeric.' }
+          if ($env:TIMEOUT_MINUTES -notmatch '^[0-9]+$') { throw 'timeout_minutes must be numeric.' }
+          & .\feather\qemu\run-qemu-test.ps1 `
+            -IsoPath (Join-Path $env:FEATHER_ROOT 'out\Feather11-test.iso') `
+            -Mode install `
+            -TimeoutMinutes $env:TIMEOUT_MINUTES `
+            -RamMb $env:RAM_MB `
+            -OutputDir (Join-Path $env:FEATHER_ROOT 'evidence')
+          $qemuExit = $LASTEXITCODE
+          "QEMU_EXIT=$qemuExit" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if ($qemuExit -ne 0) { throw "The QEMU harness failed with exit code $qemuExit; see qemu-run.json and the QEMU logs." }
+
+      - name: OCR the last screenshots for desktop evidence
+        id: ocr
+        if: always()
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $evidence = Join-Path $env:FEATHER_ROOT 'evidence'
+          $report = Join-Path $evidence 'ocr.txt'
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          $shots = @(Get-ChildItem -LiteralPath $evidence -Filter 'shot-*.png' -ErrorAction SilentlyContinue | Sort-Object Name)
+          if ($shots.Count -eq 0) {
+            'DESKTOP EVIDENCE: NOT TESTED - no screenshots were captured.' | Set-Content -LiteralPath $report
+            exit 0
+          }
+          choco install tesseract -y --no-progress | Out-Null
+          $tess = 'C:\Program Files\Tesseract-OCR\tesseract.exe'
+          if (-not (Test-Path -LiteralPath $tess)) {
+            'DESKTOP EVIDENCE: NOT TESTED - Tesseract is unavailable.' | Set-Content -LiteralPath $report
+            exit 0
+          }
+          $lines = @()
+          foreach ($shot in ($shots | Select-Object -Last 4)) {
+            $lines += "=== OCR $($shot.Name) ==="
+            $lines += @(& $tess $shot.FullName stdout 2>$null | Where-Object { $_.Trim() })
+            $lines += ''
+          }
+          $all = $lines -join "`n"
+          $markers = @('measure.json', 'Notepad', 'File Edit Format View Help', 'Command Prompt')
+          $found = @($markers | Where-Object { $all -match [regex]::Escape($_) })
+          if ($found.Count -gt 0) {
+            $lines += "DESKTOP EVIDENCE: PASS - OCR markers: $($found -join ', '). Human review of the PNGs is still required."
+          } else {
+            $lines += 'DESKTOP EVIDENCE: NOT TESTED - no desktop OCR marker in the last screenshots. A screenshot is not a desktop proof; review the PNGs.'
+          }
+          $lines | Set-Content -LiteralPath $report -Encoding UTF8
+
+      - name: Extract measure.json from the guest disk (best effort)
+        id: extract
+        if: always()
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $evidence = Join-Path $env:FEATHER_ROOT 'evidence'
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          $stage = Join-Path $evidence 'stages.txt'
+          function Write-Stage {
+            param([string]$Name, [string]$Status, [string]$Detail = '')
+            $line = '{0}: {1}{2}' -f $Name, $Status, $(if ($Detail) { " - $Detail" } else { '' })
+            Add-Content -LiteralPath $stage -Value $line
+            Write-Host "STAGE $line"
+          }
+          $disk = Join-Path $evidence 'disk.qcow2'
+          if (-not (Test-Path -LiteralPath $disk)) {
+            Write-Stage 'GUEST MEASUREMENT EXTRACTION' 'NOT TESTED' 'run-qemu-test.ps1 deletes disk.qcow2 in its cleanup, so no guest disk remains to mount'
+            exit 0
+          }
+          $qemuImg = Get-Command qemu-img -ErrorAction SilentlyContinue
+          if (-not $qemuImg) {
+            Write-Stage 'GUEST MEASUREMENT EXTRACTION' 'BLOCKED' 'qemu-img is not on PATH'
+            exit 0
+          }
+          $vhd = Join-Path $env:FEATHER_ROOT 'guest-disk.vhd'
+          if (Test-Path -LiteralPath $vhd) { Remove-Item -LiteralPath $vhd -Force }
+          & $qemuImg.Source convert -f qcow2 -O vpc $disk $vhd
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $vhd)) {
+            Write-Stage 'GUEST MEASUREMENT EXTRACTION' 'FAIL' 'qemu-img could not convert disk.qcow2 to VHD'
+            exit 0
+          }
+          $letter = @('W', 'V', 'U', 'T') | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
+          if (-not $letter) {
+            Write-Stage 'GUEST MEASUREMENT EXTRACTION' 'BLOCKED' 'no free drive letter for the guest disk'
+            Remove-Item -LiteralPath $vhd -Force -ErrorAction SilentlyContinue
+            exit 0
+          }
+          try {
+            $attach = @("select vdisk file=`"$vhd`"", 'attach vdisk readonly', "assign letter=$letter") -join "`r`n"
+            $attach | diskpart | Out-String | Write-Host
+            $measure = "${letter}:\Users\feather\measure.json"
+            if (Test-Path -LiteralPath $measure) {
+              Copy-Item -LiteralPath $measure -Destination (Join-Path $evidence 'measure.json') -Force
+              Write-Stage 'GUEST MEASUREMENT EXTRACTION' 'PASS' 'measure.json copied out of the guest disk'
+            } else {
+              Write-Stage 'GUEST MEASUREMENT EXTRACTION' 'NOT TESTED' 'the guest disk has no \Users\feather\measure.json (the install may not have reached first logon)'
+            }
+          } finally {
+            $detach = @("select vdisk file=`"$vhd`"", 'detach vdisk') -join "`r`n"
+            $detach | diskpart | Out-Null
+            Remove-Item -LiteralPath $vhd -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Report every stage
+        if: always()
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:FEATHER_ROOT 'evidence'
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          function Convert-Outcome([string]$Outcome) {
+            switch ($Outcome) {
+              'success' { return 'PASS' }
+              'failure' { return 'FAIL' }
+              'cancelled' { return 'BLOCKED' }
+              default { return 'NOT TESTED' }
+            }
+          }
+          $stages = [ordered]@{
+            'SOURCE ISO'        = '${{ steps.acquire.outcome }}'
+            'EDITION (Pro)'     = '${{ steps.edition.outcome }}'
+            'FEATHER ISO BUILD' = '${{ steps.build.outcome }}'
+            'TEST MEDIA'        = '${{ steps.media.outcome }}'
+            'TEST ISO REBUILD'  = '${{ steps.rebuild.outcome }}'
+            'QEMU SETUP'        = '${{ steps.qemu-setup.outcome }}'
+            'QEMU INSTALL RUN'  = '${{ steps.qemu.outcome }}'
+            'OCR DESKTOP CHECK' = '${{ steps.ocr.outcome }}'
+            'GUEST EXTRACTION'  = '${{ steps.extract.outcome }}'
+          }
+          $lines = @('# Feather11 QEMU unattended install test', '', '| Stage | Status | Detail |', '| --- | --- | --- |')
+          foreach ($name in $stages.Keys) {
+            $lines += "| $name | $(Convert-Outcome $stages[$name]) | step outcome: $($stages[$name]) |"
+          }
+          if ($env:QEMU_EXIT) {
+            $exitStatus = if ($env:QEMU_EXIT -eq '0') { 'PASS' } else { 'FAIL' }
+            $lines += "| QEMU EXIT CODE | $exitStatus | run-qemu-test.ps1 exited $($env:QEMU_EXIT) |"
+          }
+          $runJson = Join-Path $evidence 'qemu-run.json'
+          if (Test-Path -LiteralPath $runJson) {
+            $report = Get-Content -LiteralPath $runJson -Raw | ConvertFrom-Json
+            foreach ($level in $report.levels.PSObject.Properties) {
+              $lines += "| QEMU level $($level.Name): $($level.Value.name) | $($level.Value.status) | $($level.Value.evidence) |"
+            }
+          } else {
+            $lines += '| QEMU levels | NOT TESTED | qemu-run.json was not produced |'
+          }
+          $ocrFile = Join-Path $evidence 'ocr.txt'
+          if (Test-Path -LiteralPath $ocrFile) {
+            $ocrLine = Select-String -LiteralPath $ocrFile -Pattern 'DESKTOP EVIDENCE' | Select-Object -Last 1
+            if ($ocrLine) {
+              $ocrStatus = 'NOT TESTED'
+              if ($ocrLine.Line -match 'DESKTOP EVIDENCE:\s*(PASS|FAIL|BLOCKED|NOT TESTED)') { $ocrStatus = $Matches[1] }
+              $lines += "| OCR DESKTOP EVIDENCE | $ocrStatus | $($ocrLine.Line) |"
+            }
+          }
+          $stageFile = Join-Path $evidence 'stages.txt'
+          if (Test-Path -LiteralPath $stageFile) {
+            foreach ($line in Get-Content -LiteralPath $stageFile) { $lines += "| Step record | $line | |" }
+          }
+          $lines += ''
+          $lines += 'A screenshot or an OCR match is evidence, never proof: review the PNGs before claiming a desktop.'
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
+          $lines | Set-Content -LiteralPath (Join-Path $evidence 'stages.md') -Encoding UTF8
+
+      - name: Upload QEMU evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Feather11-v0.3.1-QEMU-Install-${{ github.run_number }}
+          path: |
+            D:\feather\evidence\*.png
+            D:\feather\evidence\ocr.txt
+            D:\feather\evidence\qemu-run.json
+            D:\feather\evidence\measure.json
+            D:\feather\evidence\stages.md
+            D:\feather\evidence\stages.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Clean up runner
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Process qemu-system-x86_64 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          foreach ($iso in @('D:\feather\out\Feather11.iso', 'D:\feather\out\Feather11-test.iso')) {
+            if (Test-Path -LiteralPath $iso) { Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null }
+          }
+          if (Test-Path -LiteralPath 'D:\feather') {
+            Remove-Item -LiteralPath 'D:\feather' -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          if (Test-Path -LiteralPath 'D:\feather') { Write-Warning 'D:\feather could not be fully removed; the runner is ephemeral.' }
+          else { Write-Host 'Temporary test files removed.' }
