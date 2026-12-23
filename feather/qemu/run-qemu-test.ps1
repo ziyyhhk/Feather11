@@ -831,6 +831,13 @@ try {
     }
     Add-Observation -Event 'monitor-ready' -Detail "Loopback monitor on 127.0.0.1:$($script:MonitorPort)."
     Add-Observation -Event 'monitor-status' -Detail $status
+    # Windows setup media shows "Press any key to boot from CD or DVD" and needs input.
+    Start-Sleep -Seconds 12
+    [void](Invoke-MonitorCommand -Command 'sendkey ret' -TimeoutSeconds 5)
+    Add-Observation -Event 'boot-key' -Detail 'Sent Enter to the guest to pass the CD boot prompt.'
+    Start-Sleep -Seconds 20
+    [void](Invoke-MonitorCommand -Command 'sendkey ret' -TimeoutSeconds 5)
+    Add-Observation -Event 'boot-key' -Detail 'Sent a second Enter in case the first arrived before the prompt.'
 
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     $deadline = [TimeSpan]::FromMinutes($TimeoutMinutes)

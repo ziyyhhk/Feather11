@@ -152,6 +152,21 @@ jobs:
           foreach ($level in $report.levels.PSObject.Properties) { $lines += "| $($level.Name) | $($level.Value) |" }
           $lines | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding UTF8
 
+      - name: OCR the captured screens (cloud-side)
+        if: always()
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          $shots = @(Get-ChildItem -LiteralPath 'D:\feather-qemu\evidence' -Filter *.png -ErrorAction SilentlyContinue)
+          if ($shots.Count -eq 0) { Write-Host 'No screenshots to OCR.'; return }
+          choco install tesseract -y --no-progress | Out-Null
+          $tess = 'C:\Program Files\Tesseract-OCR\tesseract.exe'
+          if (-not (Test-Path $tess)) { Write-Warning 'Tesseract is unavailable; no OCR.'; return }
+          foreach ($shot in ($shots | Select-Object -Last 4)) {
+            Write-Host "=== OCR $($shot.Name) ==="
+            & $tess $shot.FullName stdout 2>$null | Where-Object { $_.Trim() } | Select-Object -First 12
+          }
+
       - name: Upload QEMU evidence
         if: always()
         uses: actions/upload-artifact@v4
