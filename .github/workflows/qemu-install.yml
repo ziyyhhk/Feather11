@@ -173,6 +173,8 @@ jobs:
             $robocopyExit = $LASTEXITCODE
             if ($robocopyExit -ge 8) { throw "robocopy failed with exit code $robocopyExit." }
             Write-Host "Media copied (robocopy exit $robocopyExit)."
+            # Robocopy uses 1 for success; never let it become the step exit code.
+            $global:LASTEXITCODE = 0
           } finally {
             if ($mounted) { Dismount-DiskImage -ImagePath $iso -ErrorAction SilentlyContinue | Out-Null }
           }
