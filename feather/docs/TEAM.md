@@ -59,3 +59,26 @@ exists; a role with no runnable evidence says so.
 - Results that cannot be measured on a hosted runner are recorded as
   **NOT TESTED** with the external procedure that would measure them.
 - Agent count is not progress: the matrix above is the progress record.
+
+## v0.3.0 engineering round (10 specialist roles)
+
+All ten roles ran in coordinated batches led by the lead engineer. Each wrote
+only isolated files; the lead integrated every shared file and reviewed the
+reports.
+
+| # | Role | Deliverable |
+| --- | --- | --- |
+| 1 | Windows memory engineer | `feather/docs/research/v030-memory.md` |
+| 2 | Windows component engineer | `feather/docs/research/v030-components.md` |
+| 3 | Service and scheduled-task engineer | `feather/docs/research/v030-services.md` |
+| 4 | Privacy engineer | `feather/docs/research/v030-privacy.md` |
+| 5 | Gaming compatibility engineer | `feather/docs/research/v030-gaming.md` |
+| 6 | ISO and servicing engineer | `feather/docs/research/v030-servicing.md` |
+| 7 | QEMU and virtualization engineer | `feather/qemu/run-qemu-test.sh`, `run-qemu-test.ps1`, `README.md` |
+| 8 | Rust tooling engineer | `feather/tools/feather-evidence` |
+| 9 | Benchmark and QA engineer | `feather/docs/research/v030-benchmarks.md` |
+| 10 | Integration and security engineer | final integration review after all changes |
+
+The lead also implemented the v0.3.0 profile layer (`feather-privacy-hardened`,
+`feather-gaming-tuned`, reviewed task targets), the four profile recipes, the
+QEMU GitHub Actions workflow and the evidence documentation.

@@ -780,9 +780,9 @@ try {
     $script:QemuVersion = (& $script:QemuBinary --version 2>&1 | Select-Object -First 1)
     Add-Observation -Event 'qemu' -Detail "$($script:QemuVersion)"
 
-    $accel = Test-HardwareAcceleration -Qemu $script:QemuBinary
-    $script:ChosenAccel = $accel.Chosen
-    $script:AccelReason = $accel.Reason
+    $acceleration = Test-HardwareAcceleration -Qemu $script:QemuBinary
+    $script:ChosenAccel = $acceleration.Chosen
+    $script:AccelReason = $acceleration.Reason
     Add-Observation -Event 'accelerator' -Detail "$($script:ChosenAccel): $($script:AccelReason)"
     if ($script:ChosenAccel -eq 'whpx' -or $script:ChosenAccel -eq 'kvm') {
         $script:CpuModel = 'host'
