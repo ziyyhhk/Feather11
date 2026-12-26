@@ -49,7 +49,9 @@
     "feather-tasks",
     "feather-legacy-services",
     "feather-lowram-services",
-    "feather-lowram-tasks"
+    "feather-lowram-tasks",
+    "feather-shell-instant",
+    "feather-browser-thorium"
   ],
   "UpdatePackages": [],
   "EnableNetFx3": false,

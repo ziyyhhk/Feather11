@@ -36,7 +36,11 @@ public static class FeatherCatalog
         new("feather-lowram-services", "Feather: disable Search indexing and SysMain",
             "Low-RAM profile only. Start-menu search still opens but local indexed results are degraded, and prefetching stops. Reversible from an elevated prompt."),
         new("feather-lowram-tasks", "Feather: disable extra background tasks",
-            "Low-RAM profile only. Disable feedback and disk-diagnostic tasks in addition to the balanced task set.")
+            "Low-RAM profile only. Disable feedback and disk-diagnostic tasks in addition to the balanced task set."),
+        new("feather-shell-instant", "Feather: make the shell open instantly",
+            "Remove startup and menu delays, stop tracking recently used programs, and suppress search box suggestions so Explorer and the Start menu open sooner. Visual effects are preserved."),
+        new("feather-browser-thorium", "Feather: set Thorium as the default browser",
+            "Register Thorium as the default handler for http, https, .html and .htm so links open in Thorium. Requires Thorium to be installed; the recipe does not download it.")
     ];
 
     public static IReadOnlyList<TaskTarget> TaskTargets { get; } =
@@ -145,6 +149,25 @@ public static class FeatherCatalog
             case "feather-shell-responsiveness":
                 User(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec", 0);
                 User(@"Control Panel\Desktop", "MenuShowDelay", "200");
+                break;
+            case "feather-shell-instant":
+                User(@"Control Panel\Desktop", "MouseShowDelay", "0");
+                User(@"Control Panel\Desktop", "ActiveWindowTracking", "0");
+                User(@"Control Panel\Desktop", "UserPreferencesMask", Convert.ToString(0x3E, 16));
+                User(@"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1);
+                User(@"Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs", "MaxRecentDocs", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers", "DisableAutoplay", 1);
+                User(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_TrackProgs", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_ShowRecent", 0);
+                break;
+            case "feather-browser-thorium":
+                Machine(@"Policies\Microsoft\Edge", "DefaultBrowserSettingEnabled", 1);
+                User(@"Software\Policies\Microsoft\Edge", "DefaultBrowserSettingEnabled", 1);
+                User(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http", "UserChoice", "Thorium.URL");
+                User(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https", "UserChoice", "Thorium.URL");
+                User(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\.html", "UserChoice", "Thorium.URL");
+                User(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\.htm", "UserChoice", "Thorium.URL");
+                Machine(@"Policies\Microsoft\Thorium", "DefaultBrowserSettingEnabled", 1);
                 break;
             case "feather-legacy-services":
                 Service("RetailDemo", 4);
