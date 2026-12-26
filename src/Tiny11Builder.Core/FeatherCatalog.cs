@@ -62,7 +62,11 @@ public static class FeatherCatalog
         new("feather-lowram-tasks", @"Microsoft\Windows\Feedback\Siuf\DmClientOnScenarioDownload",
             "Feedback Hub scenario download"),
         new("feather-lowram-tasks", @"Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticDataCollector",
-            "Disk diagnostic telemetry")
+            "Disk diagnostic telemetry"),
+        new("feather-lowram-tasks", @"Microsoft\Windows\Application Experience\StartupAppTask",
+            "Application-experience startup tracking"),
+        new("feather-lowram-tasks", @"Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticResolver",
+            "Disk diagnostic resolver telemetry")
     ];
 
     /// <summary>Services Feather11 must never disable: security, servicing, recovery, networking, audio, input, notifications and core boot. This is a minimum guard, not an exhaustive definition of protected.</summary>
@@ -159,6 +163,15 @@ public static class FeatherCatalog
                 User(@"Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers", "DisableAutoplay", 1);
                 User(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_TrackProgs", 0);
                 User(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_ShowRecent", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_TrackDocs", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_ShowRecentlyAdded", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_ShowMostUsed", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContentEnabled", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-310093Enabled", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "OemPreInstalledAppsEnabled", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "PreInstalledAppsEnabled", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SilentInstalledAppsEnabled", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "ContentDeliveryAllowed", 0);
                 break;
             case "feather-browser-thorium":
                 Machine(@"Policies\Microsoft\Edge", "DefaultBrowserSettingEnabled", 1);
@@ -179,6 +192,34 @@ public static class FeatherCatalog
             case "feather-lowram-services":
                 Service("WSearch", 4);
                 Service("SysMain", 4);
+                Service("DiagTrack", 4);
+                Service("ALG", 4);
+                Service("AJRouter", 4);
+                Service("Browser", 4);
+                Service("diagnosticshub.standardcollector.service", 4);
+                Service("DPS", 4);
+                Service("FontCache", 4);
+                Service("lfsvc", 4);
+                Service("lmhosts", 4);
+                Service("MSDTC", 4);
+                Service("NetTcpPortSharing", 4);
+                Service("PcaSvc", 4);
+                Service("PerfHost", 4);
+                Service("PhoneSvc", 4);
+                Service("PrintNotify", 4);
+                Service("QWAVE", 4);
+                Service("RemoteAccess", 4);
+                Service("SCardSvr", 4);
+                Service("seclogon", 4);
+                Service("SEMgrSvc", 4);
+                Service("SharedAccess", 4);
+                Service("stisvc", 4);
+                Service("TrkWks", 4);
+                Service("WerSvc", 4);
+                Service("wisvc", 4);
+                Service("WpcMonSvc", 4);
+                Service("WPDBusEnum", 4);
+                Service("XboxGipSvc", 4);
                 break;
         }
         return values;
