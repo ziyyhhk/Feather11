@@ -79,7 +79,7 @@ public sealed class OfflineRegistry : IOfflineRegistry
             Set(system, value.Key, value.Name, value.Value, log);
     }
 
-    private static void Set(RegistryKey root, string path, string name, object value, Action<string> log)
+    private static void Set(RegistryKey root, string path, string? name, object value, Action<string> log)
     {
         try
         {
@@ -126,14 +126,14 @@ public sealed class OfflineRegistry : IOfflineRegistry
             // A null name clears every value under the key (used to strip Run/RunOnce startup buckets).
             foreach (var valueName in key.GetValueNames())
             {
-                key.DeleteValue(valueName, throwOnMissing: false);
+                key.DeleteValue(valueName);
                 log($"Policy deleted: {path}\\{valueName}");
             }
             return;
         }
         if (key.GetValue(name) is not null)
         {
-            key.DeleteValue(name, throwOnMissing: false);
+            key.DeleteValue(name!);
             log($"Policy deleted: {path}\\{name}");
         }
         else
