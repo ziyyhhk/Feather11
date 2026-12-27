@@ -18,6 +18,12 @@ stable, lower-case and unique.
 | `feather-legacy-services` | Low-RAM | Disable legacy optional services that have no consumer on a Feather11 install (retail demo, remote registry, media sharing, fax, WAP push). | Service Engineer |
 | `feather-lowram-services` | Low-RAM only | Disable Search indexing and SysMain. Start-menu search and prefetching degrade; documented and reversible. | RAM Engineer |
 | `feather-lowram-tasks` | Low-RAM only | Disable feedback, disk-diagnostic and CEIP tasks in addition to `feather-tasks`. | Scheduled Tasks Engineer |
+| `feather-game-mode-optimized` | Balanced, Low-RAM | Turn Game Mode on so Windows prioritizes the foreground game and limits background activity during play. No services are touched. | Gaming Engineer |
+| `feather-game-dvr-off` | Balanced, Low-RAM | Turn Game DVR recording off by policy and per-user default. Game Bar stays installed; only capture is disabled. | Gaming Engineer |
+| `feather-background-recording-off` | Balanced, Low-RAM | Turn off background recording (historical video / save historical video) while keeping manual capture available. | Gaming Engineer |
+| `feather-gpu-scheduling` | Balanced, Low-RAM | Enable hardware-accelerated GPU scheduling (`HwSchMode=2`). Honored only on WDDM 2.7+ drivers; ignored otherwise. | Gaming Engineer |
+| `feather-disable-overlays` | Balanced, Low-RAM | Turn off Game Bar startup panel/tips, Nexus integration and auto Game Mode by default. Third-party overlays (Steam, Discord, NVIDIA/AMD/Intel) are per-app user settings. | Gaming Engineer |
+| `feather-gaming-power-plan` | Balanced only | Disable Connected/Modern Standby for lower wake latency and select the High Performance power scheme at first boot. Skipped in Low-RAM because it changes sleep/standby behavior on mobile hardware. | Gaming Engineer |
 
 ## Upstream options that Feather11 improves (same ID)
 

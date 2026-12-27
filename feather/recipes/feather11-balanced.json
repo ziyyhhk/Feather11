@@ -40,7 +40,13 @@
     "feather-background-apps",
     "feather-activity-history",
     "feather-shell-responsiveness",
-    "feather-tasks"
+    "feather-tasks",
+    "feather-game-mode-optimized",
+    "feather-game-dvr-off",
+    "feather-background-recording-off",
+    "feather-gpu-scheduling",
+    "feather-disable-overlays",
+    "feather-gaming-power-plan"
   ],
   "UpdatePackages": [],
   "EnableNetFx3": false,

@@ -37,8 +37,14 @@ public sealed class OfflineRegistry : IOfflineRegistry
                     value.Key.Replace("{ControlSet}", controlSet, StringComparison.Ordinal), value.Name, value.Value, log);
         // Feather policies run last so a Feather option always owns the final value.
         foreach (var value in FeatherCatalog.PoliciesFor(recipe.SelectedOptions))
-            Set(value.Hive switch { PolicyHive.Software => software, PolicyHive.DefaultUser => user, _ => system },
-                value.Key.Replace("{ControlSet}", controlSet, StringComparison.Ordinal), value.Name, value.Value, log);
+        {
+            var root = value.Hive switch { PolicyHive.Software => software, PolicyHive.DefaultUser => user, _ => system };
+            var key = value.Key.Replace("{ControlSet}", controlSet, StringComparison.Ordinal);
+            if (value.Delete)
+                DeleteValue(root, key, value.Name, log);
+            else
+                Set(root, key, value.Name, value.Value, log);
+        }
         FeatherCatalog.ApplyTasks(mountDirectory, recipe.SelectedOptions, log);
         if (recipe.PreferLocalAccount)
             Set(software, @"Microsoft\Windows\CurrentVersion\OOBE", "BypassNRO", 1, log);
@@ -110,6 +116,30 @@ public sealed class OfflineRegistry : IOfflineRegistry
             throw new UnauthorizedAccessException($"Cannot write or verify offline registry value {root.Name}\\{path}\\{name}.", error);
         }
         log($"Policy written: {path}\\{name} = {value}");
+    }
+
+    private static void DeleteValue(RegistryKey root, string path, string? name, Action<string> log)
+    {
+        using var key = OpenWriteKey(root, path);
+        if (name is null)
+        {
+            // A null name clears every value under the key (used to strip Run/RunOnce startup buckets).
+            foreach (var valueName in key.GetValueNames())
+            {
+                key.DeleteValue(valueName, throwOnMissing: false);
+                log($"Policy deleted: {path}\\{valueName}");
+            }
+            return;
+        }
+        if (key.GetValue(name) is not null)
+        {
+            key.DeleteValue(name, throwOnMissing: false);
+            log($"Policy deleted: {path}\\{name}");
+        }
+        else
+        {
+            log($"Policy deleted: {path}\\{name} (value not present)");
+        }
     }
 
     internal static OfflineHive Load(string path, bool writable = true) => new(path, writable);

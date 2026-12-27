@@ -53,7 +53,7 @@ public sealed record BuildResult(string IsoPath, string Sha256, string ReportPat
     public IReadOnlyList<string> Warnings { get; init; } = [];
     public long? IsoSizeLimitBytes { get; init; }
 }
-public sealed record PolicyValue(PolicyHive Hive, string Key, string Name, object Value);
+public sealed record PolicyValue(PolicyHive Hive, string Key, string? Name, object Value, bool Delete = false);
 
 public sealed record BuildRecipe
 {

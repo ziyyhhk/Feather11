@@ -33,14 +33,38 @@ public static class FeatherCatalog
             "Disable a reviewed allowlist of compatibility, CEIP and error-reporting tasks by setting Enabled=false in their XML. Task files are retained for a one-value restore."),
         new("feather-legacy-services", "Feather: disable legacy optional services",
             "Disable retail demo, remote registry, media sharing and fax when those features are not used. Each service is documented with its restore command."),
-        new("feather-lowram-services", "Feather: disable Search indexing and SysMain",
-            "Low-RAM profile only. Start-menu search still opens but local indexed results are degraded, and prefetching stops. Reversible from an elevated prompt."),
+        new("feather-lowram-services", "Feather: disable Search indexing, SysMain and optional legacy services",
+            "Low-RAM profile only. Disables WSearch and SysMain plus optional services that are not needed for a typical gaming desktop (telemetry, location, fax, printer notifications, smart-card, ICS, QoS, Xbox game invites, etc.). Start-menu search still opens but local indexed results are degraded, and prefetching stops. Reversible from an elevated prompt."),
         new("feather-lowram-tasks", "Feather: disable extra background tasks",
             "Low-RAM profile only. Disable feedback and disk-diagnostic tasks in addition to the balanced task set."),
         new("feather-shell-instant", "Feather: make the shell open instantly",
             "Remove startup and menu delays, stop tracking recently used programs, and suppress search box suggestions so Explorer and the Start menu open sooner. Visual effects are preserved."),
         new("feather-browser-thorium", "Feather: set Thorium as the default browser",
-            "Register Thorium as the default handler for http, https, .html and .htm so links open in Thorium. Requires Thorium to be installed; the recipe does not download it.")
+            "Register Thorium as the default handler for http, https, ftp, .html and .htm so links open in Thorium. Requires Thorium to be installed; the recipe does not download it. Edge and WebView2 are preserved for Windows component compatibility."),
+        new("feather-game-mode-optimized", "Feather: optimize Windows settings for gaming",
+            "Turns Game Mode on so Windows prioritizes the foreground game and limits background activity during play. Does not remove or disable any service."),
+        new("feather-game-dvr-off", "Feather: turn off Game DVR recording",
+            "Disables Game DVR background and manual recording via policy and per-user defaults. The Game Bar app stays installed; only capture is turned off."),
+        new("feather-background-recording-off", "Feather: turn off background recording",
+            "Turns off 'record in the background while I am playing' (historical video / save historical video) while keeping manual capture available."),
+        new("feather-gaming-power-plan", "Feather: apply the gaming power plan",
+            "Disables Connected/Modern Standby (CsEnabled, PlatformAoAcOverride) for lower wake latency, and selects the High Performance power scheme at first boot via a self-deleting RunOnce entry. Sleep/hibernate behavior depends on firmware support; reversible with powercfg."),
+        new("feather-gpu-scheduling", "Feather: enable hardware-accelerated GPU scheduling",
+            "Sets HwSchMode=2 so the GPU manages its own video memory scheduling and can reduce latency. Honored only on WDDM 2.7+ drivers and supported hardware; ignored otherwise."),
+        new("feather-disable-overlays", "Feather: disable game overlays by default",
+            "Turns off Game Bar startup panel/tips, Nexus integration and auto Game Mode, plus Game DVR by policy. Overlays for Steam, Discord, NVIDIA/AMD/Intel are per-application user settings applied at first launch; the underlying apps are never removed."),
+        new("feather-startup-minimal", "Feather: minimal startup",
+            "Strip auto-start entries from the Run and RunOnce registry buckets (machine and default user, 64-bit and 32-bit views) so third-party updaters and helpers do not launch at sign-in. Startup folder shortcuts are not removed by the builder; clean shell:startup and the all-users Startup folder on deployment. Opt-in: re-enable items in Settings > Apps > Startup or restore values from the source image."),
+        new("feather-privacy-hardened", "Feather: privacy-hardened telemetry reductions",
+            "Further reduces optional diagnostics, error reporting, AppCompat inventory, activity history and cloud content beyond feather-telemetry-off. Does not touch Defender, Windows Update, the firewall, WinRE or any protected service."),
+        new("feather-ram-minimal-startup", "Feather RAM: minimal startup apps",
+            "Stop apps from auto-starting at login and staying resident. Disables OneDrive auto-launch so fewer processes run at idle."),
+        new("feather-ram-aggressive-services", "Feather RAM: disable additional optional services",
+            "Disable optional services not required on a typical desktop: print spooler, downloaded maps, Xbox Live services and Wallet. Only services outside the protected list are touched."),
+        new("feather-ram-disable-hibernation", "Feather RAM: disable hibernation",
+            "Turn off hibernation so hiberfil.sys is not created. Reversible with powercfg /hibernate on."),
+        new("feather-ram-reduce-shell-overhead", "Feather RAM: reduce shell resident components",
+            "Turn off Copilot and the widgets/feeds panel so Explorer and the shell use less memory at idle. Visual effects and animations are preserved."),
     ];
 
     public static IReadOnlyList<TaskTarget> TaskTargets { get; } =
@@ -66,7 +90,9 @@ public static class FeatherCatalog
         new("feather-lowram-tasks", @"Microsoft\Windows\Application Experience\StartupAppTask",
             "Application-experience startup tracking"),
         new("feather-lowram-tasks", @"Microsoft\Windows\DiskDiagnostic\Microsoft-Windows-DiskDiagnosticResolver",
-            "Disk diagnostic resolver telemetry")
+            "Disk diagnostic resolver telemetry"),
+        new("feather-ram-minimal-startup", @"Microsoft\Windows\OneDrive\OneDriveAutoLaunch",
+            "OneDrive auto-launch at startup")
     ];
 
     /// <summary>Services Feather11 must never disable: security, servicing, recovery, networking, audio, input, notifications and core boot. This is a minimum guard, not an exhaustive definition of protected.</summary>
@@ -118,6 +144,10 @@ public static class FeatherCatalog
         void User(string key, string name, object value) => values.Add(new(PolicyHive.DefaultUser, key, name, value));
         void Service(string name, int start) =>
             values.Add(new(PolicyHive.System, $@"{{ControlSet}}\Services\{name}", "Start", start));
+        void Delete(string key, string? name) => values.Add(new(PolicyHive.Software, key, name, "", true));
+        void UserDelete(string key, string? name) => values.Add(new(PolicyHive.DefaultUser, key, name, "", true));
+        void System(string key, string name, object value) =>
+            values.Add(new(PolicyHive.System, $@"{{ControlSet}}\{key}", name, value));
 
         switch (id)
         {
@@ -174,13 +204,77 @@ public static class FeatherCatalog
                 User(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "ContentDeliveryAllowed", 0);
                 break;
             case "feather-browser-thorium":
+                // Edge/WebView2 stay installed (the "edge" policy only suppresses
+                // first-run/sidebar/recommendations; "edge-files" is not selected).
+                // Thorium only becomes the default handler.
                 Machine(@"Policies\Microsoft\Edge", "DefaultBrowserSettingEnabled", 1);
                 User(@"Software\Policies\Microsoft\Edge", "DefaultBrowserSettingEnabled", 1);
+                // Default browser handlers. The ProgId "Thorium.URL" is registered
+                // by Thorium's installer; these values point the shell at it.
+                // Windows 10/11 UserChoice keys also require a per-user "Hash"
+                // value that cannot be computed offline (it depends on a per-user
+                // salt), so the association takes full effect once Thorium registers
+                // itself or the user sets it as the default in Settings.
+                // See feather/docs/THORIUM-INTEGRATION.md.
                 User(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\http", "UserChoice", "Thorium.URL");
                 User(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https", "UserChoice", "Thorium.URL");
+                User(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\ftp", "UserChoice", "Thorium.URL");
                 User(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\.html", "UserChoice", "Thorium.URL");
                 User(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\.htm", "UserChoice", "Thorium.URL");
+                // ProgId defaults so the shell can resolve Thorium.URL before the
+                // user has opened Default Apps. Thorium's installer overwrites
+                // these with the real install path; verify the path matches where
+                // Thorium is actually installed.
+                Machine(@"Software\Classes\Thorium.URL", "", "Thorium URL");
+                Machine(@"Software\Classes\Thorium.URL", "FriendlyAppName", "Thorium");
+                Machine(@"Software\Classes\Thorium.URL", "ApplicationCompany", "Alex193");
+                Machine(@"Software\Classes\Thorium.URL\shell\open\command", "",
+                    @"%ProgramFiles%\Thorium\Browser\thorium.exe ""%1""");
                 Machine(@"Policies\Microsoft\Thorium", "DefaultBrowserSettingEnabled", 1);
+                break;
+            case "feather-game-mode-optimized":
+                Machine(@"SOFTWARE\Microsoft\Windows\CurrentVersion\GameMode", "GameModeEnabled", 1);
+                break;
+            case "feather-game-dvr-off":
+                Machine(@"Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0);
+                User(@"System\GameConfigStore", "GameDVR_Enabled", 0);
+                break;
+            case "feather-background-recording-off":
+                User(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "VKMSaveHistoricalVideo", 0);
+                break;
+            case "feather-gaming-power-plan":
+                System(@"Control\Power", "CsEnabled", 0);
+                System(@"Control\Power", "PlatformAoAcOverride", 0);
+                Machine(@"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce", "FeatherGamingPowerPlan",
+                    @"powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
+                break;
+            case "feather-gpu-scheduling":
+                System(@"Control\GraphicsDrivers", "HwSchMode", 2);
+                break;
+            case "feather-disable-overlays":
+                Machine(@"Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0);
+                User(@"Software\Microsoft\GameBar", "ShowStartupPanel", 0);
+                User(@"Software\Microsoft\GameBar", "AutoGameModeEnabled", 0);
+                User(@"Software\Microsoft\GameBar", "UseNexusForGameBarEnabled", 0);
+                break;
+            case "feather-startup-minimal":
+                // Clear auto-start entries from Run buckets (machine and default
+                // user, 64-bit and 32-bit views). RunOnce entries are preserved
+                // because they are one-shot and may be set by Feather itself
+                // (e.g. feather-gaming-power-plan). Startup folder shortcuts
+                // are not removed by the builder; clean shell:startup and the
+                // all-users Startup folder on deployment.
+                foreach (var location in new[]
+                {
+                    @"Software\Microsoft\Windows\CurrentVersion\Run",
+                    @"Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Run"
+                })
+                {
+                    Delete(location, null);
+                    UserDelete(location, null);
+                }
                 break;
             case "feather-legacy-services":
                 Service("RetailDemo", 4);
@@ -220,6 +314,34 @@ public static class FeatherCatalog
                 Service("WpcMonSvc", 4);
                 Service("WPDBusEnum", 4);
                 Service("XboxGipSvc", 4);
+                break;
+            case "feather-privacy-hardened":
+                Machine(@"Policies\Microsoft\Windows\DataCollection", "MaxTelemetryAllowed", 0);
+                Machine(@"Policies\Microsoft\Windows\Windows Error Reporting", "DontSendAdditionalData", 1);
+                Machine(@"Policies\Microsoft\Windows\Windows Error Reporting", "DontShowUI", 1);
+                User(@"Software\Microsoft\Windows\Windows Error Reporting", "Consent", 1);
+                Machine(@"Policies\Microsoft\Windows\AppCompat", "DisablePCA", 1);
+                Machine(@"Policies\Microsoft\Windows\AppCompat", "UARAutoSend", 0);
+                User(@"Software\Microsoft\Windows\CurrentVersion\ActivityFeed", "Enabled", 0);
+                Machine(@"Policies\Microsoft\Windows\CloudContent", "DisableTailoredExperiencesWithDiagnosticData", 1);
+                break;
+            case "feather-ram-minimal-startup":
+                Machine(@"Policies\Microsoft\Windows\OneDrive", "DisableFileSyncNGSC", 1);
+                break;
+            case "feather-ram-aggressive-services":
+                Service("MapsBroker", 4);
+                Service("Spooler", 4);
+                Service("WalletService", 4);
+                Service("XblAuthManager", 4);
+                Service("XblGameSave", 4);
+                Service("XboxNetApiSvc", 4);
+                break;
+            case "feather-ram-disable-hibernation":
+                System(@"Control\Power", "HibernateEnabled", 0);
+                break;
+            case "feather-ram-reduce-shell-overhead":
+                User(@"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1);
+                User(@"Software\Microsoft\Windows\CurrentVersion\Feeds", "PanelEnabled", 0);
                 break;
         }
         return values;

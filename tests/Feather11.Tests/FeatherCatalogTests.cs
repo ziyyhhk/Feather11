@@ -153,6 +153,45 @@ public sealed class FeatherCatalogTests
         Assert.DoesNotContain("feather-lowram-services", balanced.SelectedOptions);
     }
 
+    [Fact]
+    public void Gaming_options_write_only_safe_registry_values()
+    {
+        var expected = new Dictionary<string, (PolicyHive Hive, string Key, string Name, object Value)>
+        {
+            ["feather-game-mode-optimized"] = (PolicyHive.Software, @"SOFTWARE\Microsoft\Windows\CurrentVersion\GameMode", "GameModeEnabled", 1),
+            ["feather-game-dvr-off"] = (PolicyHive.Software, @"Policies\Microsoft\Windows\GameDVR", "AllowGameDVR", 0),
+            ["feather-background-recording-off"] = (PolicyHive.DefaultUser, @"Software\Microsoft\Windows\CurrentVersion\GameDVR", "VKMSaveHistoricalVideo", 0),
+            ["feather-gpu-scheduling"] = (PolicyHive.System, @"{ControlSet}\Control\GraphicsDrivers", "HwSchMode", 2),
+            ["feather-gaming-power-plan"] = (PolicyHive.System, @"{ControlSet}\Control\Power", "CsEnabled", 0),
+            ["feather-disable-overlays"] = (PolicyHive.DefaultUser, @"Software\Microsoft\GameBar", "ShowStartupPanel", 0),
+        };
+        foreach (var (id, expectedValue) in expected)
+        {
+            Assert.Contains(id, FeatherCatalog.Options.Select(option => option.Id));
+            var policy = Assert.Single(FeatherCatalog.PoliciesForOption(id),
+                p => p.Hive == expectedValue.Hive && p.Key == expectedValue.Key && p.Name == expectedValue.Name);
+            Assert.Equal(expectedValue.Value.ToString(), policy.Value.ToString());
+        }
+    }
+
+    [Fact]
+    public void Gaming_options_never_disable_services_or_touch_protected_areas()
+    {
+        foreach (var id in new[]
+        {
+            "feather-game-mode-optimized", "feather-game-dvr-off", "feather-background-recording-off",
+            "feather-gaming-power-plan", "feather-gpu-scheduling", "feather-disable-overlays"
+        })
+        {
+            foreach (var policy in FeatherCatalog.PoliciesForOption(id))
+            {
+                Assert.DoesNotContain(@"\Services\", policy.Key, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(FeatherCatalog.ProtectedRegistryFragments,
+                    fragment => policy.Key.Contains(fragment, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+    }
+
     [Theory]
     [InlineData("utf16-bom")]
     [InlineData("utf8-bom")]

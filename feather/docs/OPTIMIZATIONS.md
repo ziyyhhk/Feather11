@@ -93,7 +93,8 @@ supported component cleanup.
 
 - `tests/Feather11.Tests` asserts protected services, protected registry areas,
   deterministic policies, no conflicts, reversible task edits and recipe
-  safety.
+  safety. Gaming-specific options are covered by `GAMING-OPTIMIZATION.md` and
+  `FeatherCatalogTests`.
 - `feather/scripts/Test-FeatherRepository.ps1` validates the recipes and the
   guard policy.
 - The offline audit records the actual final values from the built image.

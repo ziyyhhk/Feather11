@@ -1,0 +1,141 @@
+name: Feather11 QEMU VM Test
+
+on:
+  workflow_run:
+    workflows: ["Feather11 Build"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      build_run_number:
+        description: Build run number whose keep_iso=true ISO artifact to test
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: feather-qemu-test
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  qemu-test:
+    name: Feather11 QEMU Windows 11 VM test
+    runs-on: self-hosted
+    timeout-minutes: 420
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve the build run number
+        id: resolve
+        shell: bash
+        run: |
+          RUN_NUMBER=""
+          if [ -n "${{ github.event.inputs.build_run_number }}" ]; then
+            RUN_NUMBER="${{ github.event.inputs.build_run_number }}"
+          elif [ -n "${{ github.event.workflow_run.run_number }}" ]; then
+            RUN_NUMBER="${{ github.event.workflow_run.run_number }}"
+          else
+            RUN_NUMBER=$(gh run list --workflow build.yml --status success --json runNumber -q '.[0].runNumber' 2>/dev/null || true)
+          fi
+          if [ -z "$RUN_NUMBER" ]; then
+            echo "::error::No build run number available. Pass build_run_number (workflow_dispatch) or trigger from a completed Feather11 Build run."
+            exit 1
+          fi
+          echo "RUN_NUMBER=$RUN_NUMBER" >> $GITHUB_ENV
+          echo "run_number=$RUN_NUMBER" >> $GITHUB_OUTPUT
+
+      - name: Check / install QEMU test dependencies (Linux self-hosted runner)
+        shell: bash
+        run: |
+          missing=()
+          for cmd in qemu-system-x86_64 qemu-img swtpm mkfs.fat mcopy pwsh; do
+            command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "Installing missing QEMU test dependencies: ${missing[*]}"
+            sudo apt-get update -y
+            sudo apt-get install -y qemu-system-x86 qemu-utils swtpm dosfstools mtools ovmf
+          fi
+          # PowerShell Core is required by the orchestration script; install it from Microsoft's repo if missing.
+          if ! command -v pwsh >/dev/null 2>&1; then
+            echo "::warning::PowerShell Core (pwsh) is not installed. Install it from https://aka.ms/powershell before running this workflow."
+          fi
+          # KVM access is mandatory for the Windows guest.
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            echo "::error::/dev/kvm is not readable/writable by this user. Add the runner user to the 'kvm' group, re-log, and restart the runner, or run the runner with KVM privileges."
+            exit 1
+          fi
+          echo "QEMU test dependencies OK."
+
+      - name: Download the built ISO artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Feather11-iso-${{ env.RUN_NUMBER }}
+          path: qemu-test-iso
+          run-number: ${{ env.RUN_NUMBER }}
+          if-no-files-found: error
+
+      - name: Locate the ISO
+        id: iso
+        shell: bash
+        run: |
+          ISO=$(find qemu-test-iso -name '*.iso' | head -1)
+          if [ -z "$ISO" ]; then
+            echo "::error::No ISO found in the artifact. Was the build run with keep_iso=true?"
+            exit 1
+          fi
+          echo "ISO_PATH=$ISO" >> $GITHUB_ENV
+
+      - name: Prepare work directory and unattend floppy
+        shell: bash
+        run: |
+          rm -rf qemu-test-work
+          mkdir -p qemu-test-work
+          mkfs.fat -F 12 -C qemu-test-work/autounattend.flp 1440
+          mcopy -i qemu-test-work/autounattend.flp feather/config/qemu-test-autounattend.xml ::/autounattend.xml
+          echo "WORKDIR=$PWD/qemu-test-work" >> $GITHUB_ENV
+          echo "FLOPPY=$PWD/qemu-test-work/autounattend.flp" >> $GITHUB_ENV
+
+      - name: Run QEMU VM test (install, measure, collect report)
+        id: qemu
+        shell: pwsh
+        timeout-minutes: 390
+        env:
+          ISO_PATH: ${{ env.ISO_PATH }}
+          FLOPPY: ${{ env.FLOPPY }}
+          WORKDIR: ${{ env.WORKDIR }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./feather/scripts/Invoke-QemuTest.ps1 `
+            -IsoPath $env:ISO_PATH `
+            -FloppyPath $env:FLOPPY `
+            -Workdir $env:WORKDIR `
+            -OutputPath qemu-test-out `
+            -Vcpu 4 -RamMB 4096 -DiskGB 64 `
+            -WarmupSeconds 600 -SampleSeconds 600 `
+            -BootPollTimeoutMinutes 25 -MeasurePollTimeoutMinutes 50
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload QEMU test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Feather11-qemu-report-${{ env.RUN_NUMBER }}
+          path: qemu-test-out/feather11-qemu-report.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Clean up QEMU working files
+        if: always()
+        shell: bash
+        run: |
+          rm -rf qemu-test-work qemu-test-iso
+          echo "QEMU working files removed."
