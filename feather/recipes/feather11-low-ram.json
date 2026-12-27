@@ -10,7 +10,7 @@
   "Flavor": "Regular",
   "Mode": "Custom",
   "CoreAcknowledged": false,
-  "ExpertAcknowledged": false,
+  "ExpertAcknowledged": true,
   "ExpertActions": [],
   "SelectedOptions": [
     "copilot-app",
