@@ -6,11 +6,11 @@
   "OutputPath": "",
   "DismPath": "",
   "OscdimgPath": "",
-  "Compression": "Maximum",
+  "Compression": "Recovery",
   "Flavor": "Regular",
   "Mode": "Custom",
   "CoreAcknowledged": false,
-  "ExpertAcknowledged": true,
+  "ExpertAcknowledged": false,
   "ExpertActions": [],
   "SelectedOptions": [
     "copilot-app",
