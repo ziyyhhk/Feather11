@@ -173,7 +173,7 @@ public sealed class OfflineRegistry : IOfflineRegistry
     private static extern int RegSetKeySecurity(SafeRegistryHandle key, int info, byte[] descriptor);
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegSetValueExW")]
-    private static extern int RegSetValueEx(SafeRegistryHandle key, string name, int reserved, int type, byte[] data, int size);
+    private static extern int RegSetValueEx(SafeRegistryHandle key, string? name, int reserved, int type, byte[] data, int size);
 }
 
 [SupportedOSPlatform("windows")]
